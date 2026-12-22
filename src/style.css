@@ -824,9 +824,15 @@ footer {
     0 0.13em 0.88em #ff9d264d;
 }
 .summary {
+  flex-direction: column;
   color: #ffdb8b;
   letter-spacing: 0.02em;
   font-size: 1.08em;
+}
+.summary small {
+  margin-top: 0.28em;
+  font-size: 0.74em;
+  color: #ffeac6;
 }
 .summary + .action {
   flex-direction: row-reverse;
@@ -858,6 +864,11 @@ dialog {
   padding: 1em 1.27em;
   z-index: 4;
 }
+#popover[data-kind='raise'] {
+  width: min(20em, 26vw);
+  right: 10%;
+  bottom: 100%;
+}
 .choice-line,
 .dialog-title,
 .setting {
@@ -880,6 +891,9 @@ dialog {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 0.53em;
+}
+#popover[data-kind='raise'] .choices {
+  grid-template-columns: repeat(2, 1fr);
 }
 .choices button,
 .animals button,
@@ -947,6 +961,7 @@ dialog::backdrop {
   border-bottom: 1px solid #aaeeda21;
 }
 .log em {
+  flex: none;
   font-size: 0.89em;
   font-style: normal;
   color: #dfb87d;
@@ -1163,6 +1178,12 @@ input {
   }
   #popover {
     right: 3%;
+  }
+  #popover[data-kind='raise'] {
+    width: min(23em, 94%);
+    right: 50%;
+    transform: translateX(50%);
+    bottom: 32dvh;
   }
   .animals {
     gap: 0.4em;

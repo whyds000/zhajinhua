@@ -1,9 +1,11 @@
 export const TYPES = ['单张', '对子', '顺子', '金花', '顺金', '豹子']
+const STRAIGHT_FLUSH = 4,
+  THREE_OF_A_KIND = 5
 export const RANKS = '23456789TJQKA'
 export const SUITS = ['♠', '♥', '♣', '♦']
 export const INITIAL = 10000,
   ANTE = 10
-export const STAKES = [ANTE, 20]
+export const STAKES = [ANTE, 20, 40]
 export const rank = (card) => (card % 13) + 2
 export const suit = (card) => Math.floor(card / 13)
 export const face = (card) => RANKS[rank(card) - 2].replace('T', '10')
@@ -13,8 +15,8 @@ export function score(cards) {
   const [a, b, c] = cards.map(rank).sort((x, y) => y - x)
   const flush = cards.every((card) => suit(card) === suit(cards[0]))
   const top = a === 14 && b === 3 && c === 2 ? 3 : a === b + 1 && b === c + 1 ? a : 0
-  if (a === c) return [5, a]
-  if (top) return [flush ? 4 : 2, top]
+  if (a === c) return [THREE_OF_A_KIND, a]
+  if (top) return [flush ? STRAIGHT_FLUSH : 2, top]
   if (flush) return [3, a, b, c]
   if (a === b || b === c) return [1, b, a === b ? c : a]
   return [0, a, b, c]
@@ -56,6 +58,7 @@ export function start(count = 12, hero = 4, last = null, rng = Math.random) {
       bet: ANTE,
       hand: deck.splice(-3),
       seen: false,
+      hasBetBlind: false,
       out: '',
     }
   })
@@ -73,25 +76,44 @@ export function start(count = 12, hero = 4, last = null, rng = Math.random) {
   }
 }
 export const live = (g) => g.players.flatMap((p, i) => (p.out ? [] : [i]))
-// A stake is the blind amount. Looking changes only this seat's price.
-export const price = (g, i = g.turn, stake = g.stake) => stake * (g.players[i].seen ? 2 : 1)
+// The table tracks the seen price. Both prices start at 10 until someone bets blind or raises.
+export const blindPrice = (g) => Math.max(ANTE, g.stake / 2)
+export const price = (g, i = g.turn) => (g.players[i].seen ? g.stake : blindPrice(g))
 export function legal(g) {
   if (g.winners.length) return { raises: [] }
   const p = g.players[g.turn],
-    canCall = p.bank >= price(g)
+    cost = price(g),
+    canCall = p.bank >= cost,
+    limit = Math.min(p.bank, p.seen ? STAKES.at(-1) : STAKES.at(-1) / 2)
   return {
     look: !p.seen,
     fold: true,
     call: canCall,
     duel: g.round >= 2 && canCall,
-    raises: STAKES.filter((n) => n > g.stake && price(g, g.turn, n) <= p.bank),
+    raises: STAKES.filter((n) => n > cost && n <= limit),
   }
 }
 function settle(g, winner) {
-  g.players[winner].bank += g.pot
+  const player = g.players[winner]
   g.winners = [winner]
   g.turn = -1
-  g.log.push({ kind: 'end', winners: g.winners, amount: g.pot, round: g.round })
+  const end = { kind: 'end', winners: g.winners, amount: g.pot, round: g.round }
+  const [tier] = score(player.hand)
+  if (player.hasBetBlind && (tier === STRAIGHT_FLUSH || tier === THREE_OF_A_KIND)) {
+    // All original opponents pay the winner directly, including those who folded early.
+    const perLoser = (g.players.length - 1) * ANTE
+    const payments = g.players.map((p, i) => {
+      if (i === winner) return 0
+      const paid = Math.min(p.bank, perLoser)
+      p.bank -= paid
+      return paid
+    })
+    const total = payments.reduce((sum, paid) => sum + paid, 0)
+    end.bonus = { type: TYPES[tier], perLoser, payments, total }
+    end.amount += total
+  }
+  player.bank += end.amount
+  g.log.push(end)
 }
 // The pending count tracks the seats still due to act in this circuit of the table.
 export function act(g, kind, value) {
@@ -106,10 +128,11 @@ export function act(g, kind, value) {
     return true
   }
   if (kind === 'fold') p.out = '弃牌'
-  else if (kind === 'call' && actions.call) event.amount = price(g)
-  else if (kind === 'raise' && actions.raises.includes(value)) {
-    g.stake = value
-    event.amount = price(g)
+  else if ((kind === 'call' && actions.call) || (kind === 'raise' && actions.raises.includes(value))) {
+    event.amount = kind === 'call' ? price(g) : value
+    if (!p.seen) p.hasBetBlind = true
+    // Only an actual blind bet sets a doubled minimum. Antes and looking never do.
+    g.stake = Math.max(g.stake, p.seen ? event.amount : event.amount * 2)
   } else if (
     kind === 'duel' &&
     actions.duel &&
@@ -156,13 +179,13 @@ export function bot(g, rng = Math.random) {
   const [tier, high] = p.seen ? score(p.hand) : [-1, 0]
   const strength = !p.seen ? 0.42 : tier >= 2 ? 0.97 : tier === 1 ? 0.56 + high * 0.025 : (high - 7) * 0.062
   // Long games should still leave strong hands a chance to play.
-  const pressure = Math.min(0.5, g.round * 0.049) + (g.stake - ANTE) / 315
+  const pressure = Math.min(0.5, g.round * 0.049) + (blindPrice(g) - ANTE) / 315
   if (!available.call || (p.seen && rng() < Math.max(0.012, 0.4 + pressure - strength))) return ['fold']
   if (available.duel && rng() < Math.min(0.89, 0.085 * g.round + strength * 0.19)) {
     const targets = live(g).filter((k) => k !== i)
     return ['duel', targets[Math.floor(rng() * targets.length)]]
   }
   if (available.raises.length && rng() < strength * (g.round === 1 ? 0.15 : 0.26))
-    return ['raise', available.raises[0]]
+    return ['raise', available.raises[Math.floor(rng() * available.raises.length)]]
   return ['call']
 }
