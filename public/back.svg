@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="252" viewBox="0 0 180 252">
+<defs>
+ <linearGradient id="bg" x2=".3" y2="1"><stop stop-color="#ec3530"/><stop offset=".5" stop-color="#b41621"/><stop offset="1" stop-color="#8e1222"/></linearGradient>
+ <linearGradient id="g" x2=".6" y2="1"><stop stop-color="#fabe74"/><stop offset=".45" stop-color="#fff0b4"/><stop offset="1" stop-color="#d58039"/></linearGradient>
+ <pattern id="p" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M0 11 11 0l11 11-11 11zM11 8l3 3-3 3-3-3Z" fill="none" stroke="#ffc87f" opacity=".28" stroke-width="1.25"/></pattern>
+ <g id="corner" stroke="url(#g)" fill="none" stroke-width="2.2"><path d="M15 58h7V38h11V22h15V15M18 30V18h8v7h-3m5 3v5H16m15 15c12-3 13-15 17-17 0 9-3 14-17 17Z"/><path d="m37 36 5-5 1-4-7 6Z"/></g>
+ <g id="petal"><path d="M0-25C-23-42-10-55 0-63 10-55 23-42 0-25Zm0-9Q-11-43 0-54 11-43 0-34Z" fill-rule="evenodd" fill="url(#g)"/><path d="M11-23q15-2 14-21M9-26q16-9 8-21" stroke="url(#g)" fill="none" stroke-width="1.8"/></g>
+</defs>
+<rect x="2" y="2" width="176" height="248" rx="13" fill="#fae6bd"/><rect x="8" y="8" width="164" height="236" rx="9" fill="url(#bg)"/>
+<rect x="13" y="13" width="154" height="226" rx="5" fill="url(#p)" stroke="url(#g)" stroke-width="2.3"/>
+<use href="#corner"/><use href="#corner" transform="translate(180 0) scale(-1 1)"/><use href="#corner" transform="translate(0 252) scale(1 -1)"/><use href="#corner" transform="translate(180 252) scale(-1)"/>
+<g transform="translate(90 126)"><circle r="56" stroke="url(#g)" fill="#a61621" stroke-width="2"/><circle r="50" stroke="#f4ac55" stroke-width="1" fill="none"/>
+<use href="#petal"/><use href="#petal" transform="rotate(45)"/><use href="#petal" transform="rotate(90)"/><use href="#petal" transform="rotate(135)"/><use href="#petal" transform="rotate(180)"/><use href="#petal" transform="rotate(225)"/><use href="#petal" transform="rotate(270)"/><use href="#petal" transform="rotate(315)"/>
+<circle r="25" fill="url(#g)"/><path d="M-10-10h20v20h-20z" fill="#a31118"/><circle r="5" fill="#ffe391"/>
+<path d="m0-102 8 17-8 17-8-17zm0 204 8-17-8-17-8 17z" fill="url(#g)"/></g></svg>

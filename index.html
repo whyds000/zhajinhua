@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0d2027">
+    <title>炸金花 · 十二生肖</title>
+    <link rel="icon" type="image/svg+xml" href="./chip.svg">
+    <link rel="preload" as="image" href="./night.webp">
+  </head>
+  <body>
+    <main id="game">
+      <div class="scenery" aria-hidden="true"><div class="lantern left"></div><div class="lantern right"></div><div id="sparks"></div></div>
+      <div class="table-area">
+        <div class="table-shadow"></div>
+        <canvas id="scene" aria-label="十二生肖三维圆桌"></canvas>
+        <div id="pot"></div>
+        <div id="players"></div>
+        <div id="hands"></div>
+        <button id="pick" class="hotspot" title="选择生肖" aria-label="选择我的生肖"></button>
+        <div id="toast" role="status"></div>
+      </div>
+      <header>
+        <div class="brand"><div><h1>炸金花</h1><span>生肖</span></div><div id="round"></div></div>
+        <nav id="tools"></nav>
+      </header>
+      <footer>
+        <button id="history"></button>
+        <div id="actions"></div>
+        <button id="auto" role="switch" aria-checked="false">自动跟注<span></span></button>
+        <div id="popover" hidden></div>
+      </footer>
+      <div id="announce" class="sr-only" aria-live="polite"></div>
+      <dialog id="dialog"></dialog>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
