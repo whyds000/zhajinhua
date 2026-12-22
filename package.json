@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "start": "vite --host 127.0.0.1",
     "test": "node --test test/*.test.js",
-    "build": "vite build",
+    "build": "vite build && node scripts/offline.js",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
