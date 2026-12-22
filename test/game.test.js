@@ -1,6 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { start, act, live, legal, price, score, compare, bot, INITIAL, ANTE } from '../src/game.js'
+import {
+  start,
+  act,
+  live,
+  legal,
+  price,
+  score,
+  compare,
+  bot,
+  INITIAL,
+  ANTE,
+  NATURAL_SINGLE_RATE,
+} from '../src/game.js'
+
+function seededRandom(seed = 42) {
+  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+}
 
 test('牌型顺序、A23、同点平局、对子踢脚', () => {
   const asc = [
@@ -277,9 +293,55 @@ test('长局中电脑仍可用强牌主动比牌', () => {
   assert.ok(act(g, 'look'))
   assert.deepEqual(bot(g, () => 0.8), ['duel', 1])
 })
+test('未设置概率或恢复自然发牌时沿用原洗牌顺序，拒绝无效概率', () => {
+  const original = start(4, 4, null, seededRandom())
+  assert.deepEqual(original.players.map((p) => p.hand), [
+    [28, 4, 13],
+    [1, 18, 10],
+    [38, 5, 20],
+    [45, 35, 42],
+  ])
+  assert.deepEqual(start(4, 4, null, seededRandom(), null), original)
+  for (const rate of [-1, 101, 1.2, '20', NaN])
+    assert.throws(() => start(4, 4, null, seededRandom(), rate), RangeError)
+})
+test('单牌概率 0% 和 100% 对全桌有效，2～12 人共用一副牌，固定随机值也能发完', () => {
+  for (const rng of [seededRandom(), () => 0.999999])
+    for (let count = 2; count <= 12; count++)
+      for (const rate of [0, 100]) {
+        const { players } = start(count, 4, null, rng, rate)
+        const cards = players.flatMap((p) => p.hand)
+        assert.equal(new Set(cards).size, count * 3)
+        assert.ok(cards.every((card) => Number.isInteger(card) && card >= 0 && card < 52))
+        for (const { hand } of players) {
+          assert.equal(hand.length, 3)
+          assert.equal(score(hand)[0] === 0, rate === 100)
+        }
+      }
+})
+test('满桌各座位的单牌比例接近设定值，同局可同时出现单牌与其他牌型', () => {
+  const rng = seededRandom()
+  const games = 2000
+  for (const rate of [20, 50, 85]) {
+    const singles = Array(12).fill(0)
+    let mixed = 0
+    for (let i = 0; i < games; i++) {
+      const { players } = start(12, 4, null, rng, rate)
+      assert.equal(new Set(players.flatMap((p) => p.hand)).size, 36)
+      const flags = players.map((p) => score(p.hand)[0] === 0)
+      if (flags.includes(true) && flags.includes(false)) mixed++
+      flags.forEach((single, seat) => {
+        if (single) singles[seat]++
+      })
+    }
+    assert.ok(mixed > games / 2)
+    for (const count of singles) assert.ok(Math.abs((count / games) * 100 - rate) < 5)
+    const total = singles.reduce((sum, count) => sum + count, 0)
+    assert.ok(Math.abs((total / (games * 12)) * 100 - rate) < 1)
+  }
+})
 test('全人数随机模拟，牌面、角色唯一，积分守恒，每局均能结束', () => {
-  let seed = 42
-  const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const rng = seededRandom()
   for (let n = 2; n <= 12; n++)
     for (let k = 0; k < 120; k++) {
       const g = start(n, k % 12, null, rng)
@@ -324,4 +386,5 @@ test('穷举 22,100 种手牌并核对每一种牌型的组合数', () => {
         totals[score([a, b, c])[0]]++
       }
   assert.deepEqual(totals, [16440, 3744, 720, 1096, 48, 52])
+  assert.equal(NATURAL_SINGLE_RATE, (totals[0] / 22100) * 100)
 })

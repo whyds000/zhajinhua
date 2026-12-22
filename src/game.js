@@ -6,6 +6,8 @@ export const SUITS = ['♠', '♥', '♣', '♦']
 export const INITIAL = 10000,
   ANTE = 10
 export const STAKES = [ANTE, 20, 40]
+export const NATURAL_SINGLE_RATE = (16440 / 22100) * 100
+export const validSingleRate = (rate) => Number.isInteger(rate) && rate >= 0 && rate <= 100
 export const rank = (card) => (card % 13) + 2
 export const suit = (card) => Math.floor(card / 13)
 export const face = (card) => RANKS[rank(card) - 2].replace('T', '10')
@@ -27,44 +29,80 @@ export function compare(a, b) {
   for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return left[i] - right[i]
   return 0
 }
-function deal(rng) {
-  const deck = Array.from({ length: 52 }, (_, i) => i)
-  for (let i = 51; i > 0; i--) {
+function shuffle(cards, rng, count = cards.length - 1) {
+  for (let i = cards.length - 1; i >= cards.length - count; i--) {
     const j = Math.floor(rng() * (i + 1))
-    ;[deck[i], deck[j]] = [deck[j], deck[i]]
+    ;[cards[i], cards[j]] = [cards[j], cards[i]]
   }
-  return deck
+  return cards
 }
-export function start(count = 12, hero = 4, last = null, rng = Math.random) {
-  if (
-    !Number.isInteger(count) ||
-    count < 2 ||
-    count > 12 ||
-    !Number.isInteger(hero) ||
-    hero < 0 ||
-    hero > 11
-  )
+function drawMatching(deck, single, rng) {
+  const matches = (hand) => (score(hand)[0] === 0) === single
+  // Draw uniformly from the remaining cards. Only remove an accepted hand.
+  for (let attempt = 0; attempt < 64; attempt++) {
+    shuffle(deck, rng, 3)
+    if (matches(deck.slice(-3))) return deck.splice(-3)
+  }
+  // Even a constant RNG must finish. At least 19 cards remain before the last draw.
+  for (let i = 0; i < deck.length - 2; i++)
+    for (let j = i + 1; j < deck.length - 1; j++)
+      for (let k = j + 1; k < deck.length; k++) {
+        const hand = [deck[i], deck[j], deck[k]]
+        if (!matches(hand)) continue
+        for (const card of hand) deck.splice(deck.indexOf(card), 1)
+        return hand
+      }
+  throw new Error('剩余牌无法组成指定牌型')
+}
+function deal(count, rng, singleRate) {
+  const deck = Array.from({ length: 52 }, (_, i) => i)
+  if (singleRate === null) {
+    shuffle(deck, rng)
+    return Array.from({ length: count }, () => deck.splice(-3))
+  }
+  if (!validSingleRate(singleRate)) throw new RangeError('单牌概率应为 0 到 100 的整数')
+  const hands = Array.from({ length: count }, () => drawMatching(deck, rng() * 100 < singleRate, rng))
+  // Randomize who receives the earlier draws from the fuller deck.
+  return shuffle(hands, rng)
+}
+export function start(count = 12, hero = 4, last = null, rng = Math.random, singleRate = null) {
+  if (!Number.isInteger(count) || count < 2 || count > 12 || !Number.isInteger(hero) || hero < 0 || hero > 11)
     throw new RangeError('人数或生肖不正确')
   const ids = [4, 3, 6, 8, 1, 9, 2, 11, 0, 5, 10, 7]
   if (hero !== 4) ids[ids.indexOf(hero)] = 4
   ids[0] = hero
-  const deck = deal(rng),
-    dealer = last ? (last.dealer + 1) % count : count - 1
-  const players = ids.slice(0, count).map((id, i) => {
+  const roster = ids.slice(0, count).map((id, i) => {
     const bank = last?.players[i]?.bank ?? INITIAL
-    return {
-      id,
-      bank: (bank < ANTE ? INITIAL : bank) - ANTE,
-      bet: ANTE,
-      hand: deck.splice(-3),
-      seen: false,
-      hasBetBlind: false,
-      out: '',
-    }
+    return { id, bank: bank < ANTE ? INITIAL : bank }
   })
+  const dealer = last ? (last.dealer + 1) % count : count - 1
+  return startHand(roster, dealer, (last?.number ?? 0) + 1, rng, singleRate)
+}
+
+// Only the single-player wrapper above can replenish a seat or rotate the dealer.
+export function startHand(roster, dealer, number, rng = Math.random, singleRate = null) {
+  const count = roster.length
+  if (
+    count < 2 ||
+    count > 12 ||
+    !Number.isInteger(dealer) ||
+    !roster[dealer] ||
+    roster.some((p) => !Number.isSafeInteger(p.bank) || p.bank < ANTE)
+  )
+    throw new RangeError('参赛名单无效')
+  const hands = deal(count, rng, singleRate)
+  const players = roster.map((player, i) => ({
+    ...player,
+    bank: player.bank - ANTE,
+    bet: ANTE,
+    hand: hands[i],
+    seen: false,
+    hasBetBlind: false,
+    out: '',
+  }))
   return {
     players,
-    number: (last?.number ?? 0) + 1,
+    number,
     round: 1,
     stake: ANTE,
     pot: count * ANTE,
@@ -115,6 +153,23 @@ function settle(g, winner) {
   player.bank += end.amount
   g.log.push(end)
 }
+function removePendingSeat(g, seat) {
+  const order = Array.from({ length: g.players.length }, (_, k) => (k + g.turn) % g.players.length).filter(
+    (k) => !g.players[k].out,
+  )
+  if (order.indexOf(seat) < g.pending) g.pending--
+}
+// A player can leave between other players' actions. Preserve the active player's clock.
+export function leaveHand(g, seat) {
+  if (g.winners.length || !g.players[seat] || g.players[seat].out) return false
+  if (seat === g.turn) return act(g, 'fold')
+  removePendingSeat(g, seat)
+  g.players[seat].out = '弃牌'
+  g.log.push({ kind: 'fold', seat, round: g.round })
+  const remaining = live(g)
+  if (remaining.length === 1) settle(g, remaining[0])
+  return true
+}
 // The pending count tracks the seats still due to act in this circuit of the table.
 export function act(g, kind, value) {
   const i = g.turn,
@@ -145,10 +200,7 @@ export function act(g, kind, value) {
     event.other = value
     event.loser = compare(p.hand, g.players[value].hand) > 0 ? value : i
     // A duel can eliminate a seat that has not acted yet this round.
-    const order = Array.from({ length: g.players.length }, (_, k) => (k + i) % g.players.length).filter(
-      (k) => !g.players[k].out,
-    )
-    if (event.loser !== i && order.indexOf(event.loser) < g.pending) g.pending--
+    if (event.loser !== i) removePendingSeat(g, event.loser)
     g.players[event.loser].out = '比牌负'
   } else return false
   if (event.amount) {

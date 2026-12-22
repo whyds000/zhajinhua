@@ -1,15 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="180" height="252" viewBox="0 0 180 252">
-<defs>
- <linearGradient id="bg" x2=".3" y2="1"><stop stop-color="#ec3530"/><stop offset=".5" stop-color="#b41621"/><stop offset="1" stop-color="#8e1222"/></linearGradient>
- <linearGradient id="g" x2=".6" y2="1"><stop stop-color="#fabe74"/><stop offset=".45" stop-color="#fff0b4"/><stop offset="1" stop-color="#d58039"/></linearGradient>
- <pattern id="p" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M0 11 11 0l11 11-11 11zM11 8l3 3-3 3-3-3Z" fill="none" stroke="#ffc87f" opacity=".28" stroke-width="1.25"/></pattern>
- <g id="corner" stroke="url(#g)" fill="none" stroke-width="2.2"><path d="M15 58h7V38h11V22h15V15M18 30V18h8v7h-3m5 3v5H16m15 15c12-3 13-15 17-17 0 9-3 14-17 17Z"/><path d="m37 36 5-5 1-4-7 6Z"/></g>
- <g id="petal"><path d="M0-25C-23-42-10-55 0-63 10-55 23-42 0-25Zm0-9Q-11-43 0-54 11-43 0-34Z" fill-rule="evenodd" fill="url(#g)"/><path d="M11-23q15-2 14-21M9-26q16-9 8-21" stroke="url(#g)" fill="none" stroke-width="1.8"/></g>
-</defs>
-<rect x="2" y="2" width="176" height="248" rx="13" fill="#fae6bd"/><rect x="8" y="8" width="164" height="236" rx="9" fill="url(#bg)"/>
-<rect x="13" y="13" width="154" height="226" rx="5" fill="url(#p)" stroke="url(#g)" stroke-width="2.3"/>
-<use href="#corner"/><use href="#corner" transform="translate(180 0) scale(-1 1)"/><use href="#corner" transform="translate(0 252) scale(1 -1)"/><use href="#corner" transform="translate(180 252) scale(-1)"/>
-<g transform="translate(90 126)"><circle r="56" stroke="url(#g)" fill="#a61621" stroke-width="2"/><circle r="50" stroke="#f4ac55" stroke-width="1" fill="none"/>
-<use href="#petal"/><use href="#petal" transform="rotate(45)"/><use href="#petal" transform="rotate(90)"/><use href="#petal" transform="rotate(135)"/><use href="#petal" transform="rotate(180)"/><use href="#petal" transform="rotate(225)"/><use href="#petal" transform="rotate(270)"/><use href="#petal" transform="rotate(315)"/>
-<circle r="25" fill="url(#g)"/><path d="M-10-10h20v20h-20z" fill="#a31118"/><circle r="5" fill="#ffe391"/>
-<path d="m0-102 8 17-8 17-8-17zm0 204 8-17-8-17-8 17z" fill="url(#g)"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 252" width="180" height="252">
+  <defs>
+    <linearGradient id="silk" x2=".38" y2="1">
+      <stop stop-color="#eb4432"/><stop offset=".45" stop-color="#bf1721"/><stop offset="1" stop-color="#800a21"/>
+    </linearGradient>
+    <linearGradient id="gold" x1=".23" y1="0" x2=".6" y2="1">
+      <stop stop-color="#ffd589"/><stop offset=".4" stop-color="#fff4b6"/><stop offset=".74" stop-color="#edac4c"/><stop offset="1" stop-color="#ffe599"/>
+    </linearGradient>
+    <pattern id="net" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M0 0L20 20M0 20L20 0M10 4L16 10 10 16 4 10Z" stroke="#ffb770" opacity=".33" fill="none"/>
+    </pattern>
+    <g id="corner" fill="none" stroke="url(#gold)" stroke-linejoin="round" stroke-width="3">
+      <path d="M14 56H26V43H39V26H57V14M14 43H32V19H22V32H14M39 14V20H52"/>
+      <path d="M44 48L53 31 58 40 73 39 52 51 41 68Z" fill="url(#gold)" stroke="none"/>
+    </g>
+    <g id="half">
+      <use href="#corner"/><use href="#corner" transform="translate(180 0) scale(-1 1)"/>
+      <path d="M90 19 100 36 90 54 80 36Z" fill="url(#gold)"/>
+      <path d="M90 27 95 36 90 45 85 36Z" fill="#95101b"/>
+      <path d="M17 99C27 99 50 62 70 61L90 70 110 61C130 62 153 99 163 99" fill="none" stroke="url(#gold)" stroke-width="2"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="178" height="250" rx="14" fill="#fff0cc" stroke="#f6ce94" stroke-width="2"/>
+  <rect x="7.5" y="7.5" width="165" height="237" rx="8" fill="url(#silk)"/>
+  <rect x="14" y="14" width="152" height="224" rx="3" fill="url(#net)" stroke="url(#gold)" stroke-width="2"/>
+  <use href="#half"/><use href="#half" transform="translate(180 252) rotate(180)"/>
+  <circle cx="90" cy="126" r="60" stroke="url(#gold)" stroke-width="3.5" fill="#981124"/>
+  <circle cx="90" cy="126" r="54" stroke="#f2a64d" stroke-width="2" stroke-dasharray="5 3" fill="none"/>
+  <path d="M90 79C78 99 49 106 49 128 49 146 68 156 84 141Q82 154 69 164H111Q98 154 96 141C112 156 131 146 131 128 131 106 102 99 90 79Z" fill="url(#gold)"/>
+  <path d="M90 102 110 122 90 142 70 122Z" fill="#9a0d21"/>
+  <path d="M90 110 102 122 90 134 78 122Z" fill="url(#gold)"/>
+  <path d="M90 116 96 122 90 128 84 122Z" fill="#ae1022"/>
+</svg>

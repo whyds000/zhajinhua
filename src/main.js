@@ -17,9 +17,13 @@ import {
   TYPES,
   STAKES,
   ANTE,
+  NATURAL_SINGLE_RATE,
+  validSingleRate,
 } from './game.js'
 import { icon } from './icons.js'
 import { unlock, sound } from './sound.js'
+import { createOnline, waitingGame, intermission } from './online.js'
+import { label } from './identity.js'
 
 const $ = (s) => document.querySelector(s)
 const pad = (n) => String(n).padStart(2, '0')
@@ -27,6 +31,7 @@ const num = (n) => n.toLocaleString('en-US')
 const labels = { look: '看牌', fold: '弃牌', duel: '比牌', raise: '加注', call: '跟注', next: '下一局' }
 const prefs = {
   count: 12,
+  singleRate: null,
   hero: 4,
   sound: true,
   speed: 1,
@@ -35,6 +40,7 @@ const prefs = {
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('zodiac.settings.1')))
 } catch {}
+if (!validSingleRate(prefs.singleRate)) prefs.singleRate = null
 const save = () => {
   try {
     localStorage.setItem('zodiac.settings.1', JSON.stringify(prefs))
@@ -43,19 +49,22 @@ const save = () => {
 const play = (type) => {
   if (prefs.sound) sound(type)
 }
-const scene = createScene($('#scene'))
+const scene = createScene($('#scene'), $('.table-area'))
 const dialog = $('#dialog'),
   pop = $('#popover')
 const revealedOpponents = new Set()
-let g,
+let online,
+  g,
   layout,
   auto = false,
   timer,
   toastTimer,
   draft,
   fast = false
-const name = (i) => (i === 0 ? '你' : names[g.players[i].id])
-const seated = (i) => names[g.players[i].id]
+const mySeat = () => (online ? g.seat : 0)
+const myTurn = () => g && g.turn >= 0 && g.turn === mySeat()
+const name = (i) => (online ? label(g.players[i]) : i === 0 ? '你' : names[g.players[i].id])
+const seated = (i) => (online ? label(g.players[i]) : names[g.players[i].id])
 const pos = (x, y) => 'left:' + x / 16 + '%;top:' + y / 9.4 + '%'
 const coin = '<img src="./chip.svg" class="coin" alt="积分">'
 function tool(key, title, glyph = key) {
@@ -73,6 +82,7 @@ function tool(key, title, glyph = key) {
 }
 function controls() {
   $('#tools').innerHTML =
+    (!online && $('meta[name="zjh-online"]') ? tool('online', '联机入桌', 'people') : '') +
     tool('rules', '玩法说明') +
     tool('sound', prefs.sound ? '关闭音效' : '开启音效', prefs.sound ? 'sound' : 'silent') +
     tool('settings', '牌桌设置') +
@@ -102,19 +112,47 @@ function describe(e) {
     const detail =
       total === count * perLoser
         ? `${count} 人各付 ${perLoser} 分`
-        : payments.flatMap((paid, i) => (i === e.winners[0] ? [] : [name(i) + ' 付 ' + paid + ' 分'])).join('、')
+        : payments
+            .flatMap((paid, i) => (i === e.winners[0] ? [] : [name(i) + ' 付 ' + paid + ' 分']))
+            .join('、')
     return `${winText(e)}，底池 ${num(g.pot)} 分，闷牌${type}另收 ${num(total)} 分（${detail}）`
   }
   if (e.kind === 'duel')
     return name(e.seat) + ' 花 ' + e.amount + ' 分与 ' + name(e.other) + ' 比牌，' + name(e.loser) + ' 出局'
-  return name(e.seat) + ' ' + labels[e.kind] + (e.amount ? ' ' + num(e.amount) : '')
+  return (
+    name(e.seat) + ' ' + (e.timeout ? '自动弃牌' : labels[e.kind]) + (e.amount ? ' ' + num(e.amount) : '')
+  )
+}
+function syncTable(state, previous) {
+  const next = state.game ?? waitingGame(state)
+  const fresh = !g || next.waiting || g.waiting || state.handId !== previous?.handId || g.seat !== next.seat
+  const changed = g && next.log.length !== g.log.length
+  g = next
+  if (fresh || !myTurn()) closePop()
+  if (fresh || g.winners.length) auto = false
+  if (fresh && !g.waiting && !g.winners.length) {
+    if (dialog.open) dialog.close()
+    $('#toast').classList.remove('show')
+    play('deal')
+  }
+  controls()
+  if (fresh) placeSeats()
+  else render()
+  if (!fresh && changed) {
+    const e = g.log.at(g.winners.length ? -2 : -1)
+    play(e.kind)
+    if (e.kind === 'duel') say(describe(e))
+    if (e.amount && prefs.motion) scene ? scene.toss(e.seat) : tossCoin(e.seat)
+    if (g.winners.length) play(g.winners.includes(mySeat()) ? 'win' : 'end')
+  }
+  schedule()
 }
 const portrait = matchMedia('(max-aspect-ratio: 1/1)')
 function deal(reset) {
   clearTimeout(timer)
   clearTimeout(toastTimer)
   $('#toast').classList.remove('show')
-  g = start(prefs.count, prefs.hero, reset ? null : g)
+  g = start(prefs.count, prefs.hero, reset ? null : g, Math.random, prefs.singleRate)
   revealedOpponents.clear()
   auto = false
   fast = false
@@ -126,40 +164,46 @@ function deal(reset) {
 }
 portrait.addEventListener('change', placeSeats)
 function placeSeats() {
-  layout = seats(g.players.length, portrait.matches)
-  $('#hands').innerHTML = g.players
-    .map((p, i) => {
-      const { cardX, cardY, angle } = layout[i]
-      const deg = i === 0 ? 0 : Math.sin(angle * 2) * -15
-      return (
-        '<div class="hand ' +
-        (i ? '' : 'mine') +
-        '" id="hand' +
-        i +
-        '" style="' +
-        pos(cardX, cardY) +
-        ';--tilt:' +
-        deg +
-        'deg;--fromX:' +
-        (800 - cardX) / 16 +
-        'cqw;--fromY:' +
-        (454 - cardY) / 16 +
-        'cqw">' +
-        p.hand
-          .map(
-            (_, j) =>
-              '<div class="slot" style="--j:' +
-              j +
-              ';--wait:' +
-              (j * 180 + i * 12) +
-              'ms"><div class="flip"><div class="back"></div><div class="face"></div></div></div>',
+  if (!g) return
+  const positions = seats(g.players.length, portrait.matches)
+  const me = mySeat()
+  layout = positions.map((_, i) => positions[(i + positions.length - Math.max(0, me)) % positions.length])
+  $('#hands').innerHTML = g.waiting
+    ? ''
+    : g.players
+        .map((p, i) => {
+          const { cardX, cardY, angle } = layout[i]
+          const deg = i === me ? 0 : Math.sin(angle * 2) * -11
+          return (
+            '<div class="hand ' +
+            (i === me ? 'mine' : '') +
+            '" id="hand' +
+            i +
+            '" style="' +
+            pos(cardX, cardY) +
+            ';--tilt:' +
+            deg +
+            'deg;--fromX:' +
+            (800 - cardX) / 16 +
+            'cqw;--fromY:' +
+            (454 - cardY) / 16 +
+            'cqw">' +
+            (p.hand ?? [null, null, null])
+              .map(
+                (_, j) =>
+                  '<div class="slot" style="--j:' +
+                  j +
+                  ';--wait:' +
+                  (j * 180 + i * 12) +
+                  'ms"><div class="flip"><div class="back"></div><div class="face"></div></div></div>',
+              )
+              .join('') +
+            '<div class="type"></div></div>'
           )
-          .join('') +
-        '<div class="type"></div></div>'
-      )
-    })
-    .join('')
-  $('#pick').style.cssText = pos(layout[0].x, layout[0].y)
+        })
+        .join('')
+  $('#pick').hidden = me < 0
+  if (me >= 0) $('#pick').style.cssText = pos(layout[me].x, layout[me].y)
   render()
 }
 function showCards(i) {
@@ -185,47 +229,47 @@ function showCards(i) {
 }
 function render() {
   const over = !!g.winners.length,
-    mine = g.turn === 0,
-    hero = g.players[0],
+    mine = myTurn(),
+    me = mySeat(),
+    hero = g.players[me],
     last = g.log.at(-1)
-  const options = legal(g)
-  if (over || hero.out || (mine && !options.call)) auto = false
+  const options = g.waiting ? {} : legal(g)
+  if (over || !hero || hero.out || (mine && !options.call)) auto = false
   scene?.show(g, layout, prefs.motion)
-  $('#round').innerHTML = '第 ' + pad(g.number) + ' 局 <i></i> 第 ' + g.round + ' 轮'
-  $('#pot').innerHTML =
-    '<div class="pot-label">底 池</div><b>' +
-    num(g.pot) +
-    '</b><div class="pot-info">底注 <em>' +
-    ANTE +
-    '</em><i></i>闷注 <em>' +
-    blindPrice(g) +
-    '</em><i></i>明注 <em>' +
-    g.stake +
-    '</em></div>'
+  $('#round').innerHTML = g.waiting
+    ? '联机 · ' + g.players.length + ' 人'
+    : '第 ' + pad(g.number) + ' 局 <i></i> 第 ' + g.round + ' 轮'
+  $('#pot').innerHTML = g.waiting
+    ? '<div class="pot-label">生肖牌桌</div><b>' + g.players.length + ' / 12</b>'
+    : '<div class="pot-label">底 池</div><b>' +
+      num(g.pot) +
+      '</b><div class="pot-info">底注 <em>' +
+      ANTE +
+      '</em><i></i>闷注 <em>' +
+      blindPrice(g) +
+      '</em><i></i>明注 <em>' +
+      g.stake +
+      '</em></div>'
   $('#players').innerHTML = g.players
     .map((p, i) => {
-      const { x, y } = layout[i],
+      const { x, y, cardX, cardY } = layout[i],
         active = g.turn === i,
         winner = g.winners.includes(i)
       const hand = $('#hand' + i)
-      if (over || (!i && p.seen) || revealedOpponents.has(i)) showCards(i)
-      hand.classList.toggle('lost', !!p.out && !over)
-      hand.classList.toggle('champion', winner)
+      const self = i === me
+      if (!g.waiting && (online ? p.hand : over || (self && p.seen) || revealedOpponents.has(i))) showCards(i)
+      hand?.classList.toggle('lost', !!p.out && !over)
+      hand?.classList.toggle('champion', winner)
       const tag =
         p.out ||
-        (winner
-          ? '胜'
-          : active
-            ? i === 0
-              ? '轮到你了'
-              : '思考中'
-            : !over && i !== 0 && p.seen
-              ? '已看牌'
-              : '')
+        (winner ? '胜' : active ? (self ? '轮到你了' : '思考中') : !over && !self && p.seen ? '已看牌' : '')
+      const status =
+        !over && last?.seat === i && last.amount && !p.out ? labels[last.kind] + ' ' + last.amount : tag
+      const offset = 'left:' + (cardX - x) / 16 + 'cqw;top:' + (cardY - y) / 9.4 + 'cqh'
       return (
         '<div class="seat ' +
-        (i ? '' : 'self ') +
-        (y < 240 ? 'far ' : '') +
+        (self ? 'self ' : '') +
+        (x < 800 ? 'west ' : '') +
         (active ? 'active ' : '') +
         (winner ? 'winner ' : '') +
         (p.out ? 'out' : '') +
@@ -235,25 +279,32 @@ function render() {
         (!scene ? '<div class="sprite" style="--id:' + p.id + '"></div>' : '') +
         '<div class="plate">' +
         (i === g.dealer ? '<div class="dealer">庄</div>' : '') +
-        '<div class="name">' +
-        seated(i) +
-        (i ? '' : ' <em>我</em>') +
+        (online
+          ? `<div class="name" data-speaker="${p.playerId}" title="${label(p)}"><span>${p.name}</span>（${names[p.id]}）${!p.bot && !p.online && !g.waiting && !over ? '<em>离线</em>' : ''}`
+          : '<div class="name">' + seated(i)) +
+        (self ? ' <em>我</em>' : '') +
         '</div><div class="bank">' +
         coin +
-        num(p.bank) +
+        num(online && over ? online.state.people.find((row) => row.playerId === p.playerId).bank : p.bank) +
         '</div>' +
-        (tag ? '<div class="tag">' + tag + '</div>' : '') +
+        (self && tag ? '<div class="tag">' + tag + '</div>' : '') +
         '</div>' +
-        (i && !over && last.seat === i && last.amount
-          ? '<div class="move">' + labels[last.kind] + ' ' + last.amount + '</div>'
-          : '') +
+        (!self && status ? '<div class="tag" style="' + offset + '">' + status + '</div>' : '') +
         '</div>'
       )
     })
     .join('')
-  $('#announce').textContent = describe(last) + (mine ? '，轮到你了' : '')
+  $('#announce').textContent = last ? describe(last) + (mine ? '，轮到你了' : '') : ''
+  $('#history').disabled = !!g.waiting
   $('#auto').setAttribute('aria-checked', String(auto))
-  $('#auto').disabled = over || !!hero.out
+  $('#auto').disabled = !!g.waiting || over || !hero || !!hero.out
+  if (online && (g.waiting || over || !hero || hero.out)) {
+    $('#actions').innerHTML =
+      g.waiting || over
+        ? intermission(online.state)
+        : '<div class="summary">' + (hero ? '你已' + hero.out : '旁观中 · 下一局有空位时入座') + '</div>'
+    return
+  }
   const btn = (key, title, enabled = true, desc = '', glyph = key) =>
     '<button class="action ' +
     key +
@@ -271,7 +322,8 @@ function render() {
     const { bonus } = last
     const paid = bonus && hero.out ? ' · 你付 ' + bonus.payments[0] : ''
     const extra = bonus ? `<small>闷牌${bonus.type} +${num(bonus.total)}${paid}</small>` : ''
-    $('#actions').innerHTML = '<div class="summary">' + winText(last) + extra + '</div>' + btn('next', '下一局')
+    $('#actions').innerHTML =
+      '<div class="summary">' + winText(last) + extra + '</div>' + btn('next', '下一局')
   } else if (hero.out) {
     $('#actions').innerHTML =
       '<div class="summary">你已' +
@@ -279,7 +331,7 @@ function render() {
       '</div>' +
       btn('skip', fast ? '结算中' : '快速结束', !fast, '', 'next')
   } else {
-    const call = price(g, 0),
+    const call = price(g, me),
       raise = mine && options.raises.length === 1 ? options.raises[0] : null,
       capped = g.stake === STAKES.at(-1)
     $('#actions').innerHTML =
@@ -299,11 +351,18 @@ function render() {
         g.round === 1 ? '第二轮起可比牌' : '比牌费用 ' + call,
       )
   }
-  if (mine && !options.call) say('剩余积分不足以跟注，请弃牌')
+  if (mine && !options.call) say(online ? '余额不足，请在时限内借款或弃牌' : '剩余积分不足以跟注，请弃牌')
 }
 function schedule() {
   clearTimeout(timer)
-  if (dialog.open || g.winners.length) return
+  if (!g || dialog.open || g.winners.length) return
+  if (online) {
+    if (auto && myTurn())
+      timer = setTimeout(() => {
+        if (auto && myTurn() && !online.paused && legal(g).call) take('call')
+      }, 760)
+    return
+  }
   if (g.turn === 0 && !auto) return
   const delay = fast ? 34 : g.turn === 0 ? 760 : (g.log.at(-1).kind === 'look' ? 260 : 620) / prefs.speed
   timer = setTimeout(() => {
@@ -313,6 +372,11 @@ function schedule() {
   }, delay)
 }
 function take(kind, value) {
+  if (online) {
+    closePop()
+    if (myTurn()) online.submit('act', { kind, value })
+    return
+  }
   const from = g.turn
   if (!act(g, kind, value)) return
   if (from === 0 && kind === 'duel') revealedOpponents.add(value)
@@ -320,21 +384,25 @@ function take(kind, value) {
   if (!fast) play(kind)
   const msg = g.log[g.log.length - (g.winners.length ? 2 : 1)]
   if (msg.amount && prefs.motion && !fast) {
-    const flying = document.createElement('div')
-    flying.className = 'flying'
-    const { cardX, cardY } = layout[from]
-    flying.style.cssText = pos(cardX, cardY)
-    flying.innerHTML = coin
-    $('.table-area').append(flying)
-    flying.animate([{ opacity: 0.9 }, { left: '50%', top: '43%', opacity: 0.9, transform: 'scale(.65)' }], {
-      duration: 320,
-      easing: 'ease-in',
-    }).onfinish = () => flying.remove()
+    if (scene) scene.toss(from)
+    else tossCoin(from)
   }
   if (kind === 'duel' && !fast) say(describe(msg))
   if (g.winners.length) play(g.winners.includes(0) ? 'win' : 'end')
   render()
   schedule()
+}
+function tossCoin(from) {
+  const flying = document.createElement('div')
+  flying.className = 'flying'
+  const { cardX, cardY } = layout[from]
+  flying.style.cssText = pos(cardX, cardY)
+  flying.innerHTML = coin
+  $('.table-area').append(flying)
+  flying.animate([{ opacity: 0.9 }, { left: '50%', top: '43%', opacity: 0.9, transform: 'scale(.65)' }], {
+    duration: 320,
+    easing: 'ease-in',
+  }).onfinish = () => flying.remove()
 }
 function closePop() {
   pop.hidden = true
@@ -351,7 +419,7 @@ function chooseAction(kind) {
     render()
   }
   const raising = kind === 'raise',
-    choices = raising ? legal(g).raises : live(g).filter((i) => i !== 0)
+    choices = raising ? legal(g).raises : live(g).filter((i) => i !== mySeat())
   if (raising && choices.length === 1) {
     take('raise', choices[0])
     return
@@ -359,11 +427,14 @@ function chooseAction(kind) {
   pop.dataset.kind = kind
   pop.hidden = false
   const buttons = choices
-    .map((i) => '<button data-value="' + i + '">' + (raising ? '加至 ' + i : seated(i)) + '</button>')
+    .map((i) => {
+      const avatar = raising ? '' : '<span class="portrait" style="--id:' + g.players[i].id + '"></span>'
+      return '<button data-value="' + i + '">' + avatar + (raising ? '加至 ' + i : seated(i)) + '</button>'
+    })
     .join('')
   pop.innerHTML =
     '<div class="choice-line">' +
-    (raising ? '选择加注金额' : '选择比牌对手 · 消耗 ' + price(g, 0)) +
+    (raising ? '选择加注金额' : '选择比牌对手 · 消耗 ' + price(g, mySeat())) +
     tool('cancel', '取消', 'close') +
     '</div><div class="choices">' +
     buttons +
@@ -389,7 +460,12 @@ function modal(type) {
     body =
       '<div class="setting"><label for="count">牌桌人数</label><output id="total"></output></div><input id="count" aria-label="牌桌人数" type="range" min="2" max="12" value="' +
       draft.count +
-      '"><div class="setting">我的生肖</div><div class="animals">' +
+      '">' +
+      '<div class="setting"><label for="single-rate">单牌概率</label><div class="rate-value">' +
+      '<output id="single-value" for="single-rate"></output><button data-cmd="natural">恢复自然发牌</button></div></div>' +
+      '<input id="single-rate" type="range" min="0" max="100" step="1" aria-describedby="rate-hint">' +
+      '<p id="rate-hint">数值越低，三张散牌越少。下局起全桌生效。</p>' +
+      '<div class="setting">我的生肖</div><div class="animals">' +
       names
         .map(
           (n, i) =>
@@ -413,7 +489,14 @@ function modal(type) {
       '<p id="changes"></p><button class="confirm" data-cmd="save">完成</button>'
   } else if (type === 'rules') {
     title = '炸金花玩法'
-    body = rules
+    body = online
+      ? rules
+          .replace('每人初始 10,000 分', '初始积分由房主设置')
+          .replace(
+            '积分不够跟注时须弃牌，下局不足底注时补至 10,000 分。',
+            '行动限时 30 秒。余额不足可借款，超时自动弃牌。上局赢家下局坐庄。',
+          )
+      : rules
   } else {
     title = '本局记录'
     body =
@@ -443,9 +526,18 @@ function modal(type) {
   dialog.showModal()
   dialog.scrollTop = 0
 }
+function updateSingleRate() {
+  const natural = draft.singleRate === null
+  const label = natural ? `自然发牌 · 约 ${NATURAL_SINGLE_RATE.toFixed(1)}%` : draft.singleRate + '%'
+  $('#single-rate').value = draft.singleRate ?? Math.round(NATURAL_SINGLE_RATE)
+  $('#single-rate').setAttribute('aria-valuetext', label)
+  $('#single-value').textContent = label
+  $('[data-cmd="natural"]').hidden = natural
+}
 function updateSettings() {
   draft.count = Number($('#count').value)
   draft.motion = $('#motion').checked
+  updateSingleRate()
   if (scene) {
     scene.preview($('#model'), draft.hero)
     $('#selected').textContent = names[draft.hero]
@@ -461,7 +553,12 @@ function updateSettings() {
   $('#changes').textContent = reset ? '更换生肖或人数将重置积分，并重新发牌。' : ''
   $('.confirm').textContent = reset ? '确认并重新开局' : '完成'
 }
-dialog.addEventListener('input', updateSettings)
+dialog.addEventListener('input', (e) => {
+  if (e.target.id === 'single-rate') {
+    draft.singleRate = e.target.valueAsNumber
+    updateSingleRate()
+  } else updateSettings()
+})
 dialog.addEventListener('close', schedule)
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) dialog.close()
@@ -492,7 +589,9 @@ document.addEventListener('click', (e) => {
     updateSettings()
     return
   }
-  if (!pop.hidden && button.hasAttribute('data-value') && g.turn === 0) {
+  if (cmd === 'online') location.search = ''
+  if (online && cmd === 'settings') return online.open('desk')
+  if (!pop.hidden && button.hasAttribute('data-value') && myTurn()) {
     take(pop.dataset.kind, Number(button.dataset.value))
     return
   }
@@ -501,14 +600,23 @@ document.addEventListener('click', (e) => {
     return
   }
   if (cmd === 'close') dialog.close()
+  if (cmd === 'natural') {
+    draft.singleRate = null
+    updateSingleRate()
+  }
   if (cmd === 'save') {
     const reset = prefs.hero !== draft.hero || prefs.count !== draft.count
+    const rateChanged = prefs.singleRate !== draft.singleRate
     Object.assign(prefs, draft)
     save()
     dialog.close()
     controls()
     if (reset) deal(true)
-    else render()
+    else {
+      render()
+      if (rateChanged)
+        say(prefs.singleRate === null ? '下局起恢复自然发牌' : '下局起单牌概率为 ' + prefs.singleRate + '%')
+    }
   }
   if (cmd === 'sound') {
     prefs.sound = !prefs.sound
@@ -529,23 +637,23 @@ document.addEventListener('click', (e) => {
     schedule()
   }
   if (cmd === 'cancel') closePop()
-  if (cmd === 'next' && g.winners.length) deal(false)
-  if (cmd === 'skip' && g.players[0].out) {
+  if (!online && cmd === 'next' && g.winners.length) deal(false)
+  if (!online && cmd === 'skip' && g.players[0].out) {
     fast = true
     render()
     schedule()
   }
-  if (g.turn === 0 && ['raise', 'duel'].includes(cmd)) chooseAction(cmd)
-  if (g.turn === 0 && ['fold', 'look', 'call'].includes(cmd)) take(cmd)
+  if (myTurn() && ['raise', 'duel'].includes(cmd)) chooseAction(cmd)
+  if (myTurn() && ['fold', 'look', 'call'].includes(cmd)) take(cmd)
 })
 $('#hands').addEventListener('click', (e) => {
-  if (e.target.closest('#hand0') && g.turn === 0 && !g.players[0].seen) take('look')
+  if (e.target.closest('.mine') && myTurn() && !g.players[mySeat()].seen) take('look')
 })
 $('#sparks').innerHTML = Array.from(
-  { length: 54 },
+  { length: 32 },
   (_, i) =>
     '<i style="left:' +
-    ((i * 43.56) % 100) +
+    (i % 2 ? 86 + ((i * 23.56) % 14) : (i * 29.33) % 14) +
     '%;top:' +
     ((i * 17.938) % 100) +
     '%;animation-delay:-' +
@@ -555,4 +663,8 @@ $('#sparks').innerHTML = Array.from(
     's"></i>',
 ).join('')
 if (!scene) $('#game').classList.add('fallback')
-deal(true)
+if ($('meta[name="zjh-online"]') && !new URLSearchParams(location.search).has('solo')) {
+  scene?.show({ players: [], winners: [], turn: -1, pot: 0 }, [], prefs.motion)
+  online = createOnline({ update: syncTable, say, prefs, save })
+  $('#net-dialog').addEventListener('close', schedule)
+} else deal(true)

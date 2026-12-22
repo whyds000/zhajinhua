@@ -1,0 +1,614 @@
+import './online.css'
+import { icon } from './icons.js'
+import { names, label, rateLabel, SYSTEM } from './identity.js'
+import { connectTable } from './network.js'
+import { createVoice } from './voice.js'
+import { ANTE } from './game.js'
+
+const $ = (selector) => document.querySelector(selector)
+const num = (n) => n.toLocaleString('en-US')
+const signed = (n) => (n > 0 ? '+' : '') + num(n)
+const when = (n) => new Date(n).toLocaleString('zh-CN', { hour12: false })
+const button = (key, text, css = '', value = '') =>
+  `<button type="button" class="${css}" data-net="${key}" data-id="${value}">${text}</button>`
+const field = (id, title, value = '', min = 1, max = Number.MAX_SAFE_INTEGER) =>
+  `<label>${title}<input type="number" inputmode="numeric" id="${id}" step="1" min="${min}" max="${max}" value="${value}" required></label>`
+const setting = (content, action) => `<div class="net-line">${content}${action}</div>`
+const option = (id, text, selected) => `<option value="${id}" ${selected ? 'selected' : ''}>${text}</option>`
+const list = (id, title, choices) => `<label>${title}<select id="${id}">${choices}</select></label>`
+const panel = (title, body) => `<section><h3>${title}</h3>${body}</section>`
+const table = (columns, rows) =>
+  `<div class="net-scroll"><table><thead><tr>${columns.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+function stats(rows) {
+  return table(
+    ['玩家', '实际盈亏', '余额', '初始', '真人借入', '系统借入', '借出未收', '胜局 / 参赛', '胜率'],
+    rows.map((p) => [
+      label(p),
+      `<strong class="${p.profit < 0 ? 'negative' : ''}">${signed(p.profit)}</strong>`,
+      num(p.bank),
+      num(p.initial),
+      num(p.borrowed),
+      num(p.system),
+      num(p.lent),
+      p.wins + ' / ' + p.played,
+      p.played ? ((100 * p.wins) / p.played).toFixed(1) + '%' : '—',
+    ]),
+  )
+}
+function detail({ report, list: archives, key }, finished) {
+  const select = list(
+    'archive',
+    '查看记录',
+    (!finished ? option(0, '当前场次', !key) : '') +
+      archives
+        .map((a) =>
+          option(a.id, when(a.at) + (a.reason === 'finish' ? ' · 最终排行' : ' · 重置前'), a.id === key),
+        )
+        .join(''),
+  )
+  if (!report) return select + '<p>暂无历史记录</p>'
+  const { started, at, rows, ledger, rounds, debts } = report
+  const who = (id) => (id === SYSTEM ? '系统' : label(rows.find((p) => p.playerId === id)))
+  const seconds = started ? Math.max(0, Math.floor((at - started) / 1000)) : 0
+  return (
+    select +
+    panel(
+      `${key ? '结算排行' : '本场排行'} · ${rounds.length} 局 · ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`,
+      stats(rows),
+    ) +
+    panel(
+      '未还本金',
+      debts.map((d) => `<p>${who(d.from)} 欠 ${who(d.to)} ${num(d.amount)} 分</p>`).join('') ||
+        '<p>无欠款</p>',
+    ) +
+    panel(
+      '借贷明细',
+      [...ledger]
+        .reverse()
+        .map(
+          (e) =>
+            `<p>${when(e.at)}　${e.borrower} ${e.repay ? '还给' : '借自'} ${e.lender} ${num(e.amount)} 分</p>`,
+        )
+        .join('') || '<p>暂无借还记录</p>',
+    ) +
+    panel(
+      '逐局结算',
+      [...rounds]
+        .reverse()
+        .map(
+          (r) =>
+            `<details><summary>第 ${r.number} 局　${r.winner} 赢得 ${num(r.amount)} 分</summary>
+      <p>${when(r.at)} · 底池 ${num(r.pot)}${r.bonus ? ' · 闷牌' + r.bonus.type + '加付 ' + r.bonus.total : ''}</p>` +
+            table(
+              ['玩家', '下注', '另付', '结余'],
+              r.players.map((p, i) => [p.name, num(p.bet), num(r.bonus?.payments[i] ?? 0), num(p.bank)]),
+            ) +
+            '</details>',
+        )
+        .join('') || '<p>还没有已结算的牌局</p>',
+    )
+  )
+}
+function profile(name, animal, taken, joining) {
+  const full = taken.length >= 12
+  if (!full && (animal == null || taken.includes(animal)))
+    animal = names.findIndex((_, i) => !taken.includes(i))
+  return `<label>用户名<input id="nickname" type="text" maxlength="10" placeholder="输入 1～10 个字" autocomplete="nickname" required value="${name ?? ''}"></label>
+    <h3>我的生肖</h3><div class="animals">${names
+      .map(
+        (n, i) =>
+          `<button type="button" data-net="animal" data-id="${i}" aria-pressed="${animal === i}" ${!full && taken.includes(i) ? 'disabled' : ''}><span class="portrait" style="--id:${i}"></span>${n}</button>`,
+      )
+      .join('')}</div>
+    <p>${full ? '本桌已满，先旁观等候空位。入座时若生肖已被占用将自动分配。' : joining ? '同桌共用一副牌，开局后加入将先旁观。' : '更换生肖和用户名不会改变积分或欠款。'}</p>
+    ${button(joining ? 'join' : 'save-profile', joining ? '进入牌桌' : '保存身份', 'confirm')}`
+}
+
+export function createOnline({ update, say, prefs, save }) {
+  const root = $('#game')
+  root.classList.add('online')
+  root.insertAdjacentHTML(
+    'beforeend',
+    `
+    <div id="net-bar" hidden>
+      <button data-net="desk" id="desk-link">牌桌</button>
+      <button data-net="funds" id="funds-link">资金<span></span></button>
+      <button data-net="report">战绩</button>
+    </div>
+    <div id="voice-bar" hidden>
+      <button id="microphone" aria-label="麦克风"></button><button data-net="voice" id="voice-link"></button>
+    </div>
+    <button data-net="desk" id="table-state" hidden></button>
+    <dialog id="net-dialog"></dialog>`,
+  )
+  const modal = $('#net-dialog')
+  let s,
+    hello,
+    tab,
+    offset = 0,
+    stopped = false,
+    disconnected = false,
+    lastNotice,
+    selectedReport,
+    hideWarn
+  const person = (id) => s.people.find((p) => p.playerId === id)
+  const who = (id) => (id === SYSTEM ? '系统' : person(id) ? label(person(id)) : '系统')
+  const host = () => s.me === s.host
+  const mine = () => person(s.me)
+  const waiting = () => s.phase === 'between'
+  const funding = () => s.seats.includes(s.me) || (waiting() && mine().bank < ANTE)
+  const incoming = () => s.requests.filter((r) => r.to === s.me)
+  function warn(message) {
+    const line = $('#net-warn')
+    if (!modal.open || !line) return say(message, 3700)
+    line.textContent = message
+    clearTimeout(hideWarn)
+    hideWarn = setTimeout(() => {
+      if ($('#net-warn')) $('#net-warn').textContent = ''
+    }, 4400)
+  }
+  function voiceStatus() {
+    const mic = $('#microphone')
+    mic.disabled = !voice.available()
+    mic.innerHTML = icon(voice.enabled ? 'mic' : 'micOff')
+    mic.classList.toggle('open', voice.enabled)
+    mic.title = voice.mode === 'hold' ? '按住 T 或此图标说话' : '点击切换麦克风'
+    $('#voice-link').textContent = (voice.mode === 'hold' ? '按住说话' : '自由麦') + ' · ' + voice.status
+    if (tab === 'voice' && modal.open) draw(true)
+  }
+  const voice = createVoice($('#microphone'), (msg) => network.send(msg), voiceStatus, warn)
+  const network = connectTable({ receive, status })
+  const submit = (type, data, done) => {
+    if (disconnected) return warn('连接恢复后可操作')
+    network.submit(type, data, done)
+  }
+  function status(message, terminal) {
+    disconnected = true
+    stopped = terminal
+    voice.sync()
+    voiceStatus()
+    if (!s || terminal) {
+      hello = null
+      open('join')
+      $('#connecting').textContent = message
+    } else {
+      say(message)
+      clock()
+    }
+  }
+  function receive(msg) {
+    if (msg.type === 'voice') return voice.signal(msg)
+    if (msg.type === 'error') {
+      if (msg.taken && hello && tab === 'join') {
+        hello.taken = msg.taken
+        draw(true)
+      }
+      return warn(msg.message)
+    }
+    if (msg.type === 'hello') {
+      hello = msg
+      if (!msg.resuming) open('join')
+      return
+    }
+    if (msg.type === 'report' && tab === 'report') {
+      const same = selectedReport?.key === msg.key
+      selectedReport = msg
+      draw(same)
+      return
+    }
+    if (msg.type !== 'state') return
+    const previous = s
+    s = msg
+    disconnected = false
+    offset = s.now - Date.now()
+    if (tab === 'join') close()
+    for (const el of ['#net-bar', '#voice-bar', '#table-state']) $(el).hidden = false
+    const latest = s.notices.at(-1)
+    if (previous && latest && latest.id !== lastNotice) warn(latest.text)
+    lastNotice = latest?.id
+    const requests = incoming()
+    $('#funds-link span').textContent = requests.length ? ' ' + requests.length : ''
+    if (requests.some((r) => !previous?.requests.some((old) => old.id === r.id))) {
+      const r = requests.at(-1)
+      warn(who(r.from) + ' 想借 ' + num(r.amount) + ' 分，请在资金中答复')
+    }
+    voice.configure(s.iceServers ?? [])
+    voice.sync(s)
+    voiceStatus()
+    update(s, previous)
+    clock()
+    if (s.phase === 'finished' && previous?.phase !== 'finished') open('report')
+    else if (previous?.phase === 'finished' && s.phase !== 'finished' && tab === 'report') close()
+    else if (s.phase === 'lobby' && !previous && host()) open('desk')
+    else if (modal.open && ['desk', 'funds'].includes(tab)) draw(previous?.phase === s.phase)
+    else if (modal.open && tab === 'report' && selectedReport?.key === 0) network.send({ type: 'report' })
+  }
+  function clock() {
+    if (!s) return
+    const remaining = (ms) => Math.max(0, Math.ceil((ms - Date.now() - offset) / 1000))
+    const time = s.deadline ? ' · ' + remaining(s.deadline) + ' 秒' : ''
+    const message =
+      s.phase === 'playing'
+        ? s.game.turn === s.game.seat
+          ? '轮到你'
+          : label(s.game.players[s.game.turn]) + ' 行动'
+        : waiting()
+          ? s.roster.length < 2
+            ? '人数不足'
+            : s.dealer
+              ? s.dealer === s.me
+                ? '请发牌'
+                : who(s.dealer) + ' 发牌'
+              : s.deadline
+                ? '系统代发'
+                : '等待房主'
+          : s.phase === 'finished'
+            ? '本场已结束'
+            : '等待开场'
+    const status = $('#table-state')
+    status.textContent = disconnected
+      ? '断线重连中…'
+      : message + time + ' ｜ 单牌 ' + (s.rate === null ? '自然 74.4%' : s.rate + '%')
+    status.title = status.textContent
+    if ($('#net-clock')) $('#net-clock').textContent = disconnected ? '断线重连中…' : message + time
+    const r = s.requests.find((r) => r.from === s.me)
+    if (r && $('#loan-time'))
+      $('#loan-time').textContent = s.canSystem
+        ? '可向系统借款'
+        : remaining(r.at + 30000) + ' 秒后可向系统借款'
+  }
+  setInterval(clock, 250)
+  function desk() {
+    const setup = ['lobby', 'finished'].includes(s.phase)
+    const people = s.phase === 'playing' ? s.game.players : s.roster
+    let html = panel(
+      '本桌成员 · ' + people.length + ' / 12',
+      `<p>房主　${who(s.host)}　·　${s.phase === 'playing' ? '本局庄家　' + label(s.game.players[s.game.dealer]) : '发牌人　' + who(s.dealer ?? (setup ? s.host : null))}</p>` +
+        `<p>${people.map((p) => label(p) + (p.playerId === s.me ? ' · 我' : '')).join('、') || '等待玩家入座'}</p>` +
+        `<p>每人初始 ${num(s.initial)} 分　·　单牌 ${rateLabel(s.rate)}</p>`,
+    )
+    if (host() && (setup || waiting())) {
+      html += panel(
+        setup ? '房主开场' : '房主管理',
+        (setup ? field('initial', '每人初始积分', s.initial, 10, 1e9) : '') +
+          setting(
+            field('bots', '人机数量（0 关闭）', s.bots, 0, 11),
+            setup ? '' : button('bots', '更新人机', 'net-btn'),
+          ) +
+          '<p>真人优先入座。至少 2 人方可发牌。</p>' +
+          (setup
+            ? button('begin', '开启本场', 'confirm')
+            : setting(
+                button('reset', '重置资金', 'net-btn'),
+                button('finish', '结束本场', 'net-btn danger'),
+              )),
+      )
+    }
+    if (waiting() && s.dealer === s.me) {
+      html += panel(
+        '下一局发牌',
+        setting(
+          field('rate', '单牌概率（%）', s.rate ?? '', 0, 100),
+          button('rate', '应用', 'net-btn') + button('natural', '恢复自然', 'net-btn'),
+        ) +
+          (s.roster.length >= 2 ? button('deal', '发牌', 'confirm') : '<p>等待其他玩家或由房主添加人机</p>'),
+      )
+    }
+    html += panel(
+      '我的设置',
+      setting(
+        `<span>${who(s.me)}</span>`,
+        s.phase !== 'playing' || s.game.seat < 0 ? button('profile', '更换身份信息', 'net-btn') : '',
+      ) +
+        setting('<span>动态效果</span>', button('motion', prefs.motion ? '已开启' : '已关闭', 'net-btn')) +
+        setting('<span>离开后保留本场余额和债务</span>', button('leave', '离桌', 'net-btn danger')),
+    )
+    return (
+      html +
+      panel(
+        '牌桌消息',
+        [...s.notices]
+          .reverse()
+          .map((n) => `<p>${n.text}</p>`)
+          .join('') || '<p>暂无消息</p>',
+      )
+    )
+  }
+  function funds() {
+    const r = s.requests.find((r) => r.from === s.me)
+    const myDebts = s.debts.filter((d) => d.from === s.me)
+    const can = funding() && (waiting() || s.phase === 'playing')
+    let html = incoming()
+      .map((r) =>
+        panel(
+          '收到借款申请',
+          setting(
+            `<span>${who(r.from)} 申请 ${num(r.amount)} 分</span>`,
+            button('yes', '同意', 'net-btn', r.id) + button('no', '拒绝', 'net-btn', r.id),
+          ),
+        ),
+      )
+      .join('')
+    if (can) {
+      const choices = s.lenders.map((k) => option(k, who(k) + ' · ' + num(person(k).bank))).join('')
+      html += panel(
+        '我的余额 · ' + num(mine().bank) + ' 分',
+        (r
+          ? setting(
+              `<span>等候 ${who(r.to)} 答复 · ${num(r.amount)} 分<br><small id="loan-time"></small></span>`,
+              button('cancel', '结束等待', 'net-btn'),
+            )
+          : '') +
+          (choices ? list('lender', '出借人', choices) : '') +
+          setting(
+            field('amount', '借款金额'),
+            (choices ? button('borrow', r ? '重新申请' : '申请借款', 'net-btn') : '') +
+              (s.canSystem ? button('system', '向系统借款', 'net-btn') : ''),
+          ) +
+          `<p>${s.extended && s.game?.seat === s.game?.turn ? '本次行动已增加 60 秒。' : '本人行动时首次借款增加 60 秒。'}${s.canSystem ? '系统借款无息，需手动归还。' : '被拒或等待 30 秒后可向系统借款。'}</p>`,
+      )
+      if (myDebts.length)
+        html += panel(
+          '手动还款',
+          list(
+            'creditor',
+            '还给',
+            myDebts.map((d) => option(d.to, who(d.to) + ' · 欠 ' + num(d.amount))).join(''),
+          ) + setting(field('repay-amount', '还款金额'), button('repay', '确认还款', 'net-btn')),
+        )
+    }
+    return (
+      html +
+      panel(
+        '全桌资金',
+        stats(s.people) +
+          '<p>实际盈亏 = 余额 + 借出未收 − 真人借入 − 系统借入 − 初始积分。未结算底池暂未计入。</p>' +
+          button('report', '借贷明细与历史排行', 'net-btn'),
+      )
+    )
+  }
+  function voicePanel() {
+    return (
+      panel(
+        '公共频道 · ' + voice.status,
+        setting(
+          button('free', '自由麦', 'net-btn ' + (voice.mode === 'free' ? 'selected' : '')),
+          button('hold', '按住说话', 'net-btn ' + (voice.mode === 'hold' ? 'selected' : '')),
+        ) +
+          `<p>${voice.mode === 'hold' ? '按住键盘 T 或牌桌上的麦克风图标说话，松开即停。' : '点击牌桌上的麦克风图标开启或关闭麦克风。'}旁观者不加入语音。</p>` +
+          setting(
+            '<span>语音播放</span>',
+            button('mute-all', voice.silent ? '开启播放' : '关闭播放', 'net-btn'),
+          ),
+      ) +
+      panel(
+        '在座真人',
+        s.seats
+          .map((id) =>
+            setting(
+              `<span data-speaker="${id}">${who(id)}</span>`,
+              id === s.me ? '我' : button('mute', voice.muted.has(id) ? '取消静音' : '静音', 'net-btn', id),
+            ),
+          )
+          .join(''),
+      )
+    )
+  }
+  function open(page) {
+    if (page === 'funds' && s.phase === 'finished') page = 'report'
+    tab = page
+    if (page === 'report') {
+      selectedReport = null
+      network.send({ type: 'report' })
+    }
+    draw()
+    if (!modal.open) modal.showModal()
+    modal.scrollTop = 0
+  }
+  function close() {
+    tab = null
+    modal.close()
+  }
+  function draw(preserve = false) {
+    const titles = {
+      join: '联机入桌',
+      desk: '牌桌设置',
+      profile: '用户名与生肖',
+      funds: '全桌资金',
+      report: '战绩与借贷',
+      voice: '公共语音',
+    }
+    const joining = tab === 'join'
+    const old = preserve ? [...modal.querySelectorAll('input, select')].map((el) => [el.id, el.value]) : []
+    const expanded = preserve
+      ? [...modal.querySelectorAll('details[open]')].map((el) => el.querySelector('summary').textContent)
+      : []
+    const scrolls = preserve ? [...modal.querySelectorAll('.net-scroll')].map((el) => el.scrollLeft) : []
+    const focus = document.activeElement?.id
+    const warning = preserve ? $('#net-warn')?.textContent : ''
+    let body
+    if (joining)
+      body =
+        (hello
+          ? profile(hello.name, hello.animal ?? prefs.hero, hello.taken, true)
+          : '<p id="connecting">正在连接牌桌…</p>' +
+            (stopped ? button('retry', '重新连接', 'net-btn') : '')) + button('solo', '单机游玩', 'solo-link')
+    if (tab === 'desk') body = desk()
+    if (tab === 'funds') body = funds()
+    if (tab === 'report')
+      body = selectedReport ? detail(selectedReport, s.phase === 'finished') : '<p>正在读取记录…</p>'
+    if (tab === 'voice') body = voicePanel()
+    if (tab === 'profile')
+      body = profile(
+        mine().name,
+        mine().id,
+        s.people.filter((p) => p.online && p.playerId !== s.me).map((p) => p.id),
+        false,
+      )
+    modal.classList.toggle('wide', ['funds', 'report'].includes(tab))
+    modal.setAttribute('aria-label', titles[tab])
+    modal.innerHTML = `<div class="dialog-box"><div class="dialog-title">${titles[tab]}${joining ? '' : '<small id="net-clock"></small>' + button('close', icon('close'))}</div>
+      <div role="status" id="net-warn"></div>${body}</div>`
+    for (const [id, value] of old) {
+      const el = document.getElementById(id)
+      if (el && (el.tagName !== 'SELECT' || Array.from(el.options).some((o) => o.value === value)))
+        el.value = value
+    }
+    if (expanded.length)
+      for (const el of modal.querySelectorAll('details'))
+        el.open = expanded.includes(el.querySelector('summary').textContent)
+    if (preserve)
+      modal.querySelectorAll('.net-scroll').forEach((el, i) => {
+        el.scrollLeft = scrolls[i] ?? 0
+      })
+    if (preserve && focus) document.getElementById(focus)?.focus({ preventScroll: true })
+    $('#net-warn').textContent = warning || ''
+    clock()
+  }
+  modal.addEventListener('cancel', (e) => {
+    if (tab === 'join') e.preventDefault()
+    else tab = null
+  })
+  modal.addEventListener('change', (e) => {
+    if (e.target.id === 'archive') network.send({ type: 'report', archive: Number(e.target.value) })
+  })
+  modal.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.id === 'nickname') modal.querySelector('.confirm').click()
+  })
+  root.addEventListener('click', (e) => {
+    if (e.target === modal && tab !== 'join') return close()
+    const b = e.target.closest('[data-net]')
+    if (!b || b.disabled) return
+    const { net: action, id } = b.dataset
+    const value = (key) => $('#' + key).valueAsNumber
+    if (['desk', 'profile', 'funds', 'report', 'voice'].includes(action)) return open(action)
+    switch (action) {
+      case 'close':
+        return close()
+      case 'retry':
+        return location.reload()
+      case 'solo':
+        location.search = '?solo'
+        return
+      case 'animal':
+        for (const el of modal.querySelectorAll('[data-net="animal"]'))
+          el.setAttribute('aria-pressed', el === b)
+        return
+      case 'join':
+      case 'save-profile': {
+        const data = {
+          name: $('#nickname').value.trim(),
+          animal: Number(modal.querySelector('[aria-pressed="true"]').dataset.id),
+        }
+        if (action === 'join') network.send({ type: 'join', ...data })
+        else submit('profile', data, close)
+        return
+      }
+      case 'begin':
+        return submit('begin', { initial: value('initial'), bots: value('bots') }, close)
+      case 'bots':
+        return submit('bots', { bots: value('bots') }, close)
+      case 'natural':
+      case 'rate':
+        if (action === 'rate' && !$('#rate').reportValidity()) return
+        return submit('rate', { rate: action === 'natural' ? null : value('rate') }, close)
+      case 'deal':
+        return submit('deal', {}, close)
+      case 'leave':
+        if (confirm('确认离桌？本局将自动弃牌，积分和借贷记录保留。')) submit('leave', {}, close)
+        return
+      case 'finish':
+      case 'reset': {
+        const question =
+          action === 'finish'
+            ? '结束本场并保存最终排行？所有欠款将清空。'
+            : '保存历史、清空全部欠款并恢复每人初始积分？'
+        if (confirm(question)) submit(action, { confirm: true }, close)
+        return
+      }
+      case 'yes':
+      case 'no':
+        return submit('answer', { requestId: Number(id), accept: action === 'yes' })
+      case 'borrow':
+        return submit('borrow', { to: $('#lender').value, amount: value('amount') })
+      case 'system':
+        return submit('system', { amount: value('amount') }, close)
+      case 'cancel':
+        return submit('cancel', {}, close)
+      case 'repay':
+        return submit('repay', { to: $('#creditor').value, amount: value('repay-amount') }, close)
+      case 'free':
+      case 'hold':
+        return voice.setMode(action)
+      case 'mute-all':
+      case 'mute':
+        return voice.toggle(id)
+      case 'motion':
+        prefs.motion = !prefs.motion
+        save()
+        update(s, s)
+        draw(true)
+        return
+    }
+  })
+  open('join')
+  return {
+    open,
+    submit,
+    get state() {
+      return s
+    },
+    get paused() {
+      return disconnected || modal.open
+    },
+  }
+}
+
+export function waitingGame(s) {
+  const players = s.roster.length
+    ? s.roster
+    : s.people.filter((p) => p.online && s.seats.includes(p.playerId))
+  return {
+    waiting: true,
+    players,
+    seat: players.findIndex((p) => p.playerId === s.me),
+    winners: [],
+    dealer: players.findIndex((p) => p.playerId === s.dealer),
+    turn: -1,
+    pot: 0,
+    stake: ANTE,
+    log: [],
+  }
+}
+export function intermission(s) {
+  if (s.phase === 'finished')
+    return (
+      button('report', '最终排行', 'action next') +
+      (s.host === s.me ? button('desk', '新的一场', 'action look') : '')
+    )
+  if (s.phase === 'lobby')
+    return s.host === s.me
+      ? button('desk', '开启本场', 'action next')
+      : '<div class="summary">等待房主开场</div>'
+  const end = s.game?.log.at(-1)
+  const winner = end ? label(s.game.players[end.winners[0]]) + ' 赢得 ' + num(end.amount) : ''
+  const bonus = end?.bonus ? `<small>闷牌${end.bonus.type} · 另收 ${num(end.bonus.total)}</small>` : ''
+  const ready = s.roster.length >= 2
+  const low = s.people.find((p) => p.playerId === s.me).bank < ANTE
+  const title = low
+    ? '余额不足底注'
+    : !ready
+      ? '等待玩家入座'
+      : !s.seats.includes(s.me)
+        ? '旁观中'
+        : '等待发牌'
+  const action = low
+    ? button('funds', '借款', 'action next')
+    : ready && s.dealer === s.me
+      ? button('deal', '发牌', 'action next')
+      : button('desk', '牌桌设置', 'action look')
+  return (
+    `<div class="summary">${winner || title}${bonus || (winner ? '<small>' + title + '</small>' : '')}</div>` +
+    action
+  )
+}

@@ -1,23 +1,10 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-export const names = [
-  '子鼠',
-  '丑牛',
-  '寅虎',
-  '卯兔',
-  '辰龙',
-  '巳蛇',
-  '午马',
-  '未羊',
-  '申猴',
-  '酉鸡',
-  '戌狗',
-  '亥猪',
-]
+export { names } from './identity.js'
 const coats = [
-  0x6779c1, 0xa42c20, 0x193c69, 0xdc4556, 0x991e20, 0x2a7193, 0x237e89, 0x914593, 0xe2471e, 0x235180,
-  0x2c7860, 0xab3152,
+  0x364990, 0x8c2128, 0x162950, 0xe12d58, 0xad1719, 0x52278a, 0x155567, 0x7f3689, 0xce3214, 0x143981,
+  0x1d6e52, 0xb2234e,
 ]
 const furs = [
   0x8da2c3, 0xb06b3e, 0xff9722, 0xfff1e6, 0x32cbb1, 0x75c342, 0xba6038, 0xffcf91, 0xa15129, 0xffefdb,
@@ -25,12 +12,12 @@ const furs = [
 ]
 const cream = 0xffe6bd,
   white = 0xfff5e6,
-  ink = 0x341917,
+  ink = 0x30131b,
   pink = 0xff867b,
   red = 0xe1281d,
-  gold = 0xffbc38,
+  gold = 0xffbf44,
   jade = 0x087e78
-const skin = new T.MeshPhongMaterial({ vertexColors: true, specular: 0x2c1a14, shininess: 26 })
+const skin = new T.MeshPhongMaterial({ vertexColors: true, specular: 0x382017, shininess: 19 })
 const shiny = new T.MeshPhongMaterial({ vertexColors: true, specular: 0xffdf91, shininess: 35 })
 const glass = new T.MeshPhongMaterial({ vertexColors: true, specular: 0x876555, shininess: 60 })
 const sphere = new T.SphereGeometry(1, 24, 18)
@@ -62,8 +49,7 @@ function batch(group) {
             const d = x * x + y * y + z * z + 0.001,
               sz = o.scale
             const rr =
-              (d * d) /
-              ((x * x) / (sz.x * sz.x) + (y * y) / (sz.y * sz.y) + (z * z) / (sz.z * sz.z) + 0.001)
+              (d * d) / ((x * x) / (sz.x * sz.x) + (y * y) / (sz.y * sz.y) + (z * z) / (sz.z * sz.z) + 0.001)
             ao *= 1 - Math.min(0.53, (0.56 * rr * reach) / (d * Math.sqrt(d)))
           }
         }
@@ -126,7 +112,29 @@ export function animal(id) {
     p.position.set(x, y, z)
     p.scale.set(w, h, w * 0.57)
   }
-  // Mandarin jacket, piped cuffs and pendant
+  const gem = [jade, red, red, 0xff6787, jade, jade, red, 0x9945d5, red, 0x267ccc, red, jade][id]
+  // Brocade shoulders, layered silk collar, jade clasps and embroidered cuffs.
+  const trim = [0, 2, 5, 9, 11].includes(id) ? 0xcf2920 : 0x113b53
+  both((s) => {
+    ball(trim, s * 0.59, -0.84, 0.03, 0.43, 0.39, 0.42, s * 0.45)
+    ball(gold, s * 0.72, -0.858, 0.31, 0.33, 0.177, 0.236, s * -0.48, shiny)
+    ball(robe, s * 0.72, -0.889, 0.4, 0.317, 0.168, 0.227, s * -0.48)
+    stroke(trim, 0.108, [
+      [s * 0.56, -0.69, 0.33],
+      [s * 0.32, -0.85, 0.5],
+      [0, -1.08, 0.59],
+    ])
+    stroke(
+      gold,
+      0.019,
+      [
+        [s * 0.82, -0.911, 0.625],
+        [s * 0.63, -0.796, 0.58],
+        [s * 0.51, -0.821, 0.51],
+      ],
+      shiny,
+    )
+  })
   ball(robe, 0, -0.98, 0, 0.79, 0.58, 0.56)
   both((s) => {
     ball(robe, 0.64 * s, -1, 0.26, 0.29, 0.39, 0.32, s * 0.56)
@@ -140,7 +148,7 @@ export function animal(id) {
       ],
       shiny,
     )
-    ball(id === 9 ? gold : fur, s * 0.69, -1.095, 0.69, 0.232, 0.186, 0.234, s * 0.23)
+    ball(id === 9 ? gold : fur, s * 0.715, -1.064, 0.69, 0.251, 0.201, 0.25, s * 0.23)
     stroke(
       gold,
       0.035,
@@ -152,8 +160,8 @@ export function animal(id) {
       shiny,
     )
   })
-  ball(gold, 0, -1, 0.604, 0.131, 0.131, 0.05, 0, shiny)
-  ball(id % 2 ? red : jade, 0, -1, 0.65, 0.073, 0.073, 0.04)
+  ball(gold, 0, -1, 0.684, 0.152, 0.152, 0.065, 0, shiny)
+  ball(gem, 0, -1, 0.74, 0.098, 0.098, 0.068, 0, glass)
   part = head
   const H = id === 6 ? 0.995 : id === 5 ? 0.74 : 0.872,
     W = id === 6 ? 0.825 : 1
@@ -184,6 +192,23 @@ export function animal(id) {
     ])
   const brows = (c, angle = 0.18, y = 0.316) =>
     both((s) => ball(c, 0.42 * s, y, 0.737, 0.147, 0.058, 0.058, s * angle))
+  function cap(color, rim, w, height) {
+    ball(color, 0, height, 0.08, w, 0.34, w * 0.95)
+    ball(rim, 0, height - 0.056, 0.14, w * 1.079, 0.134, w)
+    ball(gold, 0, height - 0.108, 0.14, w * 1.065, 0.064, w, 0, shiny)
+    ball(gold, 0, height + 0.322, 0.065, 0.139, 0.055, 0.13, 0, shiny)
+    ball(gem, 0, height + 0.418, 0.08, 0.104, 0.104, 0.104, 0, glass)
+    ball(gold, 0, height - 0.02, w + 0.106, 0.125, 0.125, 0.054, 0, shiny)
+    ball(gem, 0, height - 0.02, w + 0.15, 0.079, 0.079, 0.035, 0, glass)
+  }
+  function plum(x, y, z, color, scale) {
+    for (let j = 0; j < 5; j++) {
+      const angle = (tau * j) / 5
+      ball(color, x + scale * Math.cos(angle), y + scale * Math.sin(angle), z, scale * 0.79)
+    }
+    ball(gold, x, y, z + scale * 0.7, scale * 0.63, scale * 0.63, 0.041, 0, shiny)
+  }
+  const tau = 2 * Math.PI
   switch (id) {
     case 0: // Rat
       both((s) => {
@@ -197,6 +222,19 @@ export function animal(id) {
         ball(white, s * 0.065, -0.475, 0.926, 0.056, 0.104, 0.051)
       })
       muzzle(white, 0.308)
+      // The scholar's cap and round spectacles
+      cap(0x263853, red, 0.536, 0.77)
+      both((s) => hoop(gold, s * 0.416, 0.004, 0.856, 0.232, 0.024))
+      stroke(
+        gold,
+        0.023,
+        [
+          [-0.18, 0, 0.86],
+          [0, 0.027, 0.88],
+          [0.18, 0, 0.86],
+        ],
+        shiny,
+      )
       brows(0x4a4858)
       ball(0x602934, 0, -0.205, 1.006, 0.145, 0.107, 0.098, 0, glass)
       break
@@ -211,6 +249,12 @@ export function animal(id) {
         point(cream, [1.03 * s, 0.916, 0.01], [1.063 * s, 1.248, 0.01], 0.15)
         ball(cream, 1.03 * s, 0.92, 0.01, 0.14)
       })
+      hoop(gold, -0.99, -0.02, 0.238, 0.12, 0.035)
+      both((s) => {
+        const ring = hoop(gold, 0.765 * s, 0.65, 0.015, 0.153, 0.036)
+        ring.rotation.y = Math.PI / 2
+        ring.rotation.x = 0.485
+      })
       ball(0xffbd80, 0, -0.365, 0.736, 0.639, 0.398, 0.32)
       brows(ink, 0.23)
       both((s) => ball(0x702d25, 0.224 * s, -0.266, 1.029, 0.083, 0.056, 0.034, -s * 0.3))
@@ -218,6 +262,11 @@ export function animal(id) {
       for (let i = -1; i < 2; i++) ball(0x61301d, 0.153 * i, 0.8, 0.35, 0.169, 0.208, 0.13, -0.3)
       break
     case 2: // Tiger
+      both((s) => {
+        point(cream, [s * 0.68, -0.35, 0.04], [s * 1.056, -0.38, 0.061], 0.235)
+        point(fur, [s * 0.78, -0.19, 0.04], [s * 1.105, -0.155, 0.049], 0.19)
+        ball(cream, s * 0.414, 0.183, 0.749, 0.18, 0.085, 0.061, s * 0.3)
+      })
       both((s) => {
         ear(s, 0.71, 0.57, 0.311, 0.33, ink, 0xffc077)
         for (const i of [0, 1])
@@ -241,19 +290,43 @@ export function animal(id) {
       break
     case 3: // Rabbit
       both((s) => ear(s, 0.466, 1.033, 0.251, 0.783, fur, 0xff9da4, -s * 0.214))
-      for (let j = 0; j < 5; j++)
-        ball(
-          0xef3c57,
-          -0.644 + 0.164 * Math.cos(j * 1.257),
-          0.669 + 0.164 * Math.sin(j * 1.257),
-          0.447,
-          0.129,
-        )
-      ball(gold, -0.644, 0.669, 0.563, 0.093, 0.093, 0.06, 0, shiny)
+      plum(-0.63, 0.65, 0.446, 0xdc114a, 0.166)
+      plum(-0.855, 0.447, 0.354, 0xff8ba6, 0.093)
+      stroke(
+        gold,
+        0.017,
+        [
+          [-0.84, 0.48, 0.43],
+          [-0.963, 0.283, 0.411],
+          [-0.962, 0.095, 0.396],
+        ],
+        shiny,
+      )
+      ball(jade, -0.962, 0.061, 0.396, 0.064, 0.106, 0.062, 0, glass)
       ball(0xec777b, 0, -0.211, 0.888, 0.104, 0.069, 0.044)
       smile(-0.37, 0.855, 0.105)
       break
     case 4: // Azure dragon
+      for (let i = -2; i <= 2; i++) {
+        const y = 1.137 - Math.abs(i) * 0.113
+        ball(0x007b85, i * 0.211, 0.714, -0.11, 0.227, y - 0.695, 0.294, -i * 0.28)
+        point(0x007b85, [i * 0.22, 0.817, -0.11], [i * 0.24 + 0.12, y + 0.074, -0.225], 0.168)
+      }
+      both((s) => {
+        for (let i = 0; i < 3; i++) {
+          ball(0x12a396, s * (0.758 + i * 0.092), -0.208 + i * 0.176, 0.492 - i * 0.114, 0.102, 0.08, 0.067)
+        }
+        stroke(
+          gold,
+          0.024,
+          [
+            [s * 0.038, 0.47, 0.732],
+            [s * 0.27, 0.595, 0.608],
+            [s * 0.41, 0.727, 0.46],
+          ],
+          shiny,
+        )
+      })
       both((s) => {
         ear(s, 0.951, 0.382, 0.168, 0.433, jade, 0x5ff6c8, -s * 1.02)
         for (let i = 0; i < 3; i++) {
@@ -306,6 +379,8 @@ export function animal(id) {
       diamond(gold, 0, 0.519, 0.702, 0.13, 0.21)
       break
     case 5: // Snake
+      cap(0x692685, 0x371743, 0.498, 0.66)
+      both((s) => ball(gold, s * 0.537, 0.694, 0.23, 0.089, 0.214, 0.053, -s * 0.68, shiny))
       ball(0xe1f08f, 0, -0.33, 0.515, 0.797, 0.38, 0.408)
       smile(-0.317, 0.93, 0.284)
       both((s) => {
@@ -322,6 +397,14 @@ export function animal(id) {
       diamond(0xffd45a, 0, 0.573, 0.547, 0.075, 0.091)
       break
     case 6: // Horse
+      both((s) => {
+        stroke(0x8b2822, 0.059, [
+          [s * 0.64, 0.498, 0.398],
+          [s * 0.616, 0.049, 0.591],
+          [s * 0.486, -0.397, 0.718],
+        ])
+        hoop(gold, s * 0.55, -0.244, 0.736, 0.117, 0.03)
+      })
       both((s) => ear(s, 0.557, 0.827, 0.198, 0.398, fur, 0x57271e, -s * 0.28))
       ball(0xffe8c3, 0, 0.138, 0.807, 0.134, 0.49, 0.063)
       for (let i = 0; i < 4; i++)
@@ -331,6 +414,8 @@ export function animal(id) {
       smile(-0.648, 1.083, 0.19)
       break
     case 7: // Ram
+      plum(0.626, 0.616, 0.663, 0x9f4dbe, 0.139)
+      plum(0.444, 0.765, 0.685, 0xff91be, 0.089)
       for (let j = 0; j < 16; j++) {
         const a = (j * Math.PI) / 8
         ball(white, 0.816 * Math.cos(a), 0.784 * Math.sin(a), 0.035, 0.292)
@@ -352,6 +437,9 @@ export function animal(id) {
       smile(-0.332, 0.804, 0.13)
       break
     case 8: // Monkey
+      for (let j = -1; j <= 1; j++)
+        ball(fur, 0.203 * j, 0.813, 0.02, 0.138, 0.266 - Math.abs(j) * 0.08, 0.146, -0.62)
+      diamond(red, 0, 0.649, 0.808, 0.084, 0.127)
       both((s) => {
         ear(s, 0.968, -0.031, 0.342, 0.363, fur, 0xf59868)
         ball(0xffc580, s * 0.35, 0.056, 0.586, 0.459, 0.477, 0.261)
@@ -375,6 +463,15 @@ export function animal(id) {
       both((s) => ball(ink, s * 0.071, -0.265, 0.945, 0.021))
       break
     case 9: // Rooster
+      both((s) => {
+        ball(cream, s * 0.825, -0.093, 0.05, 0.24, 0.426, 0.218, s * 0.419)
+        stroke(0x193558, 0.057, [
+          [0, 0.579, 0.65],
+          [s * 0.58, 0.502, 0.519],
+          [s * 0.892, 0.353, 0.097],
+        ])
+      })
+      diamond(gold, 0, 0.571, 0.698, 0.116, 0.149)
       for (let i = -1; i <= 1; i++)
         ball(red, i * 0.283, 0.861, 0.082, 0.201, 0.424 - 0.112 * Math.abs(i), 0.244, -i * 0.417)
       both((s) => ball(red, s * 0.099, -0.484, 0.769, 0.144, 0.233, 0.124, -s * 0.36))
@@ -383,6 +480,14 @@ export function animal(id) {
       brows(ink, 0.232)
       break
     case 10: // Dog
+      stroke(red, 0.068, [
+        [-0.824, 0.44, 0.296],
+        [-0.53, 0.554, 0.515],
+        [0.111, 0.585, 0.637],
+        [0.767, 0.437, 0.338],
+      ])
+      ball(red, -0.781, 0.498, 0.288, 0.141)
+      for (const y of [0.6, 0.843]) ball(red, -0.988, y, 0.164, 0.28, 0.108, 0.099, 0.77 - y * 1.64)
       both((s) => {
         ear(s, 0.831, 0.524, 0.336, 0.548, 0x7e3a20, 0x4f2619, -s * 0.793)
         ball(white, 0.384 * s, 0.277, 0.762, 0.107, 0.064, 0.051, -s * 0.26)
@@ -393,6 +498,7 @@ export function animal(id) {
       muzzle(white, 0.399)
       break
     case 11: // Pig
+      cap(0xbf1427, 0x2a1c35, 0.59, 0.799)
       both((s) => ear(s, 0.739, 0.598, 0.343, 0.392, fur, 0xdb5367, -s * 0.759))
       ball(0xff6f77, 0, -0.234, 0.838, 0.427, 0.282, 0.227)
       both((s) => ball(0x963642, s * 0.152, -0.242, 1.041, 0.062, 0.095, 0.032))
@@ -403,12 +509,11 @@ export function animal(id) {
     const x = id === 6 ? 0.36 : id === 5 ? 0.482 : 0.416,
       z = id === 8 ? 0.845 : id === 5 ? 0.748 : 0.779
     if (![1, 2, 4, 6].includes(id))
-      ball(0xff8375, s * 0.622, -0.224, id === 8 ? 0.766 : 0.675, 0.135, 0.072, 0.046).rotation.y =
-        s * 0.579
+      ball(0xff8375, s * 0.622, -0.224, id === 8 ? 0.766 : 0.675, 0.135, 0.072, 0.046).rotation.y = s * 0.579
     part = eyes
-    ball(0x25151b, s * x, 0, z, 0.125, 0.16, 0.096, 0, glass)
-    ball(0xfff8ee, s * x - 0.032, 0.056, z + 0.081, 0.042, 0.045, 0.021, 0, glass)
-    ball(0xffcd9a, s * x + 0.048, -0.064, z + 0.079, 0.018, 0.018, 0.016, 0, glass)
+    ball(0x24121f, s * x, 0, z, 0.137, 0.176, 0.101, 0, glass)
+    ball(0xfff8ee, s * x - 0.032, 0.056, z + 0.081, 0.048, 0.05, 0.024, 0, glass)
+    ball(0xffcd9a, s * x + 0.048, -0.064, z + 0.089, 0.024, 0.024, 0.016, 0, glass)
     part = head
   })
   for (const group of [body, head, eyes]) batch(group)
