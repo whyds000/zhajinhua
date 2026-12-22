@@ -14,7 +14,7 @@ import {
   score,
   SUITS,
   TYPES,
-  MAX_ROUNDS,
+  STAKES,
   ANTE,
 } from './game.js'
 import { icon } from './icons.js'
@@ -24,6 +24,7 @@ const $ = (s) => document.querySelector(s)
 const pad = (n) => String(n).padStart(2, '0')
 const num = (n) => n.toLocaleString('en-US')
 const labels = { look: '看牌', fold: '弃牌', duel: '比牌', raise: '加注', call: '跟注', next: '下一局' }
+const raiseTo = STAKES.at(-1)
 const prefs = {
   count: 12,
   hero: 4,
@@ -45,12 +46,12 @@ const play = (type) => {
 const scene = createScene($('#scene'))
 const dialog = $('#dialog'),
   pop = $('#popover')
+const revealedOpponents = new Set()
 let g,
   layout,
   auto = false,
   timer,
   toastTimer,
-  popup = '',
   draft,
   fast = false
 const name = (i) => (i === 0 ? '你' : names[g.players[i].id])
@@ -93,11 +94,9 @@ function say(message, delay = 1800) {
 }
 function describe(e) {
   if (e.kind === 'deal') return g.players.length + ' 人入座，每人底注 ' + ANTE
-  if (e.kind === 'end') {
-    const who = e.winners.length > 3 ? e.winners.length + ' 人' : e.winners.map(name).join('、')
-    return who + (e.winners.length > 1 ? ' 平分 ' : ' 赢得 ') + num(e.amount) + ' 积分'
-  }
-  if (e.kind === 'duel') return name(e.seat) + ' 与 ' + name(e.other) + ' 比牌，' + name(e.loser) + ' 出局'
+  if (e.kind === 'end') return name(e.winners[0]) + ' 赢得 ' + num(e.amount) + ' 积分'
+  if (e.kind === 'duel')
+    return name(e.seat) + ' 花 ' + e.amount + ' 分与 ' + name(e.other) + ' 比牌，' + name(e.loser) + ' 出局'
   return name(e.seat) + ' ' + labels[e.kind] + (e.amount ? ' ' + num(e.amount) : '')
 }
 const portrait = matchMedia('(max-aspect-ratio: 1/1)')
@@ -106,6 +105,7 @@ function deal(reset) {
   clearTimeout(toastTimer)
   $('#toast').classList.remove('show')
   g = start(prefs.count, prefs.hero, reset ? null : g)
+  revealedOpponents.clear()
   auto = false
   fast = false
   closePop()
@@ -181,13 +181,13 @@ function render() {
   const options = legal(g)
   if (over || hero.out || (mine && !options.call)) auto = false
   scene?.show(g, layout, prefs.motion)
-  $('#round').innerHTML = '第 ' + pad(g.number) + ' 局 <i></i> 第 ' + g.round + ' / ' + MAX_ROUNDS + ' 轮'
+  $('#round').innerHTML = '第 ' + pad(g.number) + ' 局 <i></i> 第 ' + g.round + ' 轮'
   $('#pot').innerHTML =
     '<div class="pot-label">底 池</div><b>' +
     num(g.pot) +
     '</b><div class="pot-info">底注 <em>' +
     ANTE +
-    '</em><i></i>当前注 <em>' +
+    '</em><i></i>闷注 <em>' +
     g.stake +
     '</em></div>'
   $('#players').innerHTML = g.players
@@ -196,7 +196,7 @@ function render() {
         active = g.turn === i,
         winner = g.winners.includes(i)
       const hand = $('#hand' + i)
-      if ((!i && p.seen) || over) showCards(i)
+      if (over || (!i && p.seen) || revealedOpponents.has(i)) showCards(i)
       hand.classList.toggle('lost', !!p.out && !over)
       hand.classList.toggle('champion', winner)
       const tag =
@@ -255,7 +255,6 @@ function render() {
     icon(glyph) +
     title +
     '</button>'
-  const call = price(g, 0)
   if (over) {
     $('#actions').innerHTML = '<div class="summary">' + describe(last) + '</div>' + btn('next', '下一局')
   } else if (hero.out) {
@@ -265,12 +264,25 @@ function render() {
       '</div>' +
       btn('skip', fast ? '结算中' : '快速结束', !fast, '', 'next')
   } else {
+    const call = price(g, 0),
+      raise = price(g, 0, raiseTo),
+      capped = g.stake === raiseTo
     $('#actions').innerHTML =
       btn('fold', '弃牌', mine) +
-      btn('look', hero.seen ? '已看牌' : '看牌', mine && !hero.seen) +
+      btn('look', hero.seen ? '已看牌' : '看牌', mine && !hero.seen, hero.seen ? '已看牌' : '免费查看手牌') +
       btn('call', '跟注 <b>' + call + '</b>', mine && options.call, '跟注 ' + call) +
-      btn('raise', '加注', mine && options.raises.length) +
-      btn('duel', '比牌', mine && options.duel, g.round === 1 ? '第二轮起可比牌' : '比牌费用 ' + 2 * call)
+      btn(
+        'raise',
+        capped ? '已封顶' : '加注 <b>' + raise + '</b>',
+        mine && options.raises.length,
+        capped ? '已封顶' : '加至 ' + raise,
+      ) +
+      btn(
+        'duel',
+        g.round === 1 ? '比牌' : '比牌 <b>' + call + '</b>',
+        mine && options.duel,
+        g.round === 1 ? '第二轮起可比牌' : '比牌费用 ' + call,
+      )
   }
   if (mine && !options.call) say('剩余积分不足以跟注，请弃牌')
 }
@@ -288,6 +300,7 @@ function schedule() {
 function take(kind, value) {
   const from = g.turn
   if (!act(g, kind, value)) return
+  if (from === 0 && kind === 'duel') revealedOpponents.add(value)
   closePop()
   if (!fast) play(kind)
   const msg = g.log[g.log.length - (g.winners.length ? 2 : 1)]
@@ -309,12 +322,11 @@ function take(kind, value) {
   schedule()
 }
 function closePop() {
-  popup = ''
   pop.hidden = true
   pop.innerHTML = ''
 }
-function choices(type) {
-  if (popup === type) {
+function chooseOpponent() {
+  if (!pop.hidden) {
     closePop()
     return
   }
@@ -323,31 +335,28 @@ function choices(type) {
     clearTimeout(timer)
     render()
   }
-  popup = type
   pop.hidden = false
-  const p = g.players[0],
-    raise = type === 'raise',
-    targets = raise ? legal(g).raises : live(g).filter((i) => i !== 0)
-  const buttons = targets
-    .map(
-      (i) =>
-        '<button data-value="' +
-        i +
-        '">' +
-        (raise ? '加至 ' + i * (p.seen ? 2 : 1) : seated(i)) +
-        '</button>',
-    )
+  const buttons = live(g)
+    .filter((i) => i !== 0)
+    .map((i) => '<button data-value="' + i + '">' + seated(i) + '</button>')
     .join('')
   pop.innerHTML =
-    '<div class="choice-line">' +
-    (raise ? '选择本次下注额' : '选择比牌对手 · 消耗 ' + 2 * price(g, 0)) +
+    '<div class="choice-line">选择比牌对手 · 消耗 ' +
+    price(g, 0) +
     tool('cancel', '取消', 'close') +
     '</div><div class="choices">' +
     buttons +
     '</div>'
 }
 const rules =
-  '<ol class="rules"><li>每人初始 10,000 积分。每局先下 10 分底注，发 3 张牌，庄家下家起顺时针行动。积分仅用于这张牌桌。</li><li>轮到你时可先看牌，再决定跟注、加注或弃牌。暗牌按当前注额下注，看牌后下注翻倍。加注上限为暗注 100、明注 200。</li><li>第 2 轮起可选一名对手比牌，消耗本次跟注的 2 倍。小的一方出局，完全相同则发起方输。仅剩一人时赢得底池。</li><li>第 10 轮结束时全桌开牌，同点平分底池，余分按座位顺序分配。积分不足时只能弃牌，不足底注时下局自动补至 10,000。</li><li>牌型从大到小</li></ol><div class="ranking">豹子 › 顺金 › 金花 › 顺子 › 对子 › 单张</div><p>相同牌型先比大牌，对子先比对子的点数。A 最大，A23 是最小顺子，K A 2 不成顺。不比花色，235 没有特殊规则。</p>'
+  '<ol class="rules">' +
+  '<li>每人初始 10,000 分，每局先下 10 分底注，发 3 张牌。从庄家下家起顺时针行动。积分仅用于这张牌桌。</li>' +
+  '<li>轮到你时可免费看自己的手牌，看完仍可行动。闷牌跟 10 分，看牌后跟 20 分。跟注不会改变全桌闷注。</li>' +
+  '<li>闷牌可加至 20 分，看牌后可加至 40 分。任一人加注后，本局闷牌跟 20 分，看牌后跟 40 分，不能再加注。</li>' +
+  '<li>第 2 轮起可选一名对手比牌。只有发起人支付自己的跟注额，闷牌也能直接比。牌小的一方出局，同点时发起人输。</li>' +
+  '<li>不限轮数，其他人都弃牌或比牌出局后，最后一人赢得全部底池。积分不够跟注时须弃牌，下局不足底注时补至 10,000 分。</li>' +
+  '<li>牌型从大到小</li></ol><div class="ranking">豹子 › 顺金 › 金花 › 顺子 › 对子 › 单张</div>' +
+  '<p>相同牌型先比大牌，对子先比对子的点数。A 最大，A23 是最小顺子，K A 2 不成顺。不比花色，235 没有特殊规则。</p>'
 function modal(type) {
   clearTimeout(timer)
   closePop()
@@ -449,7 +458,7 @@ document.addEventListener('pointerdown', () => {
 document.addEventListener('click', (e) => {
   const button = e.target.closest('button'),
     cmd = button?.dataset.cmd
-  if (popup && !pop.contains(e.target) && !['duel', 'raise'].includes(cmd)) closePop()
+  if (!pop.hidden && !pop.contains(e.target) && cmd !== 'duel') closePop()
   if (!button || button.disabled) return
   if (button.hasAttribute('data-animal')) {
     draft.hero = Number(button.dataset.animal)
@@ -461,8 +470,8 @@ document.addEventListener('click', (e) => {
     updateSettings()
     return
   }
-  if (button.hasAttribute('data-value') && g.turn === 0) {
-    take(popup, Number(button.dataset.value))
+  if (!pop.hidden && button.hasAttribute('data-value') && g.turn === 0) {
+    take('duel', Number(button.dataset.value))
     return
   }
   if (['rules', 'history', 'settings'].includes(cmd)) {
@@ -504,7 +513,11 @@ document.addEventListener('click', (e) => {
     render()
     schedule()
   }
-  if (g.turn === 0 && ['raise', 'duel'].includes(cmd)) choices(cmd)
+  if (g.turn === 0 && cmd === 'raise') {
+    auto = false
+    take('raise', raiseTo)
+  }
+  if (g.turn === 0 && cmd === 'duel') chooseOpponent()
   if (g.turn === 0 && ['fold', 'look', 'call'].includes(cmd)) take(cmd)
 })
 $('#hands').addEventListener('click', (e) => {

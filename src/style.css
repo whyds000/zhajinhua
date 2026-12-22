@@ -623,6 +623,10 @@ nav button:hover {
   filter: grayscale(1);
   opacity: 0.28;
 }
+.hand.lost.revealed:not(.mine) {
+  filter: none;
+  opacity: 0.85;
+}
 .hand.champion {
   filter: drop-shadow(0 0 0.32em #ffcf49);
 }
@@ -777,6 +781,9 @@ footer {
     bold 0.92em Georgia,
     sans-serif;
   letter-spacing: 0;
+}
+.action:where(.look, .raise, .duel) {
+  min-width: 5.9em;
 }
 .action.look {
   background: linear-gradient(#2f9c8d, #0d625e 60%, #15786d);
@@ -1145,7 +1152,9 @@ input {
   }
   .action:before,
   .action:after,
-  .action.call svg {
+  .action.call svg,
+  .action.raise svg,
+  .action.duel svg {
     display: none;
   }
   .action.next,

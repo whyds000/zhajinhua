@@ -2,9 +2,8 @@ export const TYPES = ['单张', '对子', '顺子', '金花', '顺金', '豹子'
 export const RANKS = '23456789TJQKA'
 export const SUITS = ['♠', '♥', '♣', '♦']
 export const INITIAL = 10000,
-  ANTE = 10,
-  MAX_ROUNDS = 10
-export const STAKES = [10, 20, 30, 50, 100]
+  ANTE = 10
+export const STAKES = [ANTE, 20]
 export const rank = (card) => (card % 13) + 2
 export const suit = (card) => Math.floor(card / 13)
 export const face = (card) => RANKS[rank(card) - 2].replace('T', '10')
@@ -74,29 +73,25 @@ export function start(count = 12, hero = 4, last = null, rng = Math.random) {
   }
 }
 export const live = (g) => g.players.flatMap((p, i) => (p.out ? [] : [i]))
-export const price = (g, i = g.turn) => g.stake * (g.players[i].seen ? 2 : 1)
+// A stake is the blind amount. Looking changes only this seat's price.
+export const price = (g, i = g.turn, stake = g.stake) => stake * (g.players[i].seen ? 2 : 1)
 export function legal(g) {
   if (g.winners.length) return { raises: [] }
   const p = g.players[g.turn],
-    cost = price(g)
+    canCall = p.bank >= price(g)
   return {
     look: !p.seen,
     fold: true,
-    call: p.bank >= cost,
-    duel: g.round >= 2 && p.bank >= cost * 2,
-    raises: STAKES.filter((n) => n > g.stake && n * (p.seen ? 2 : 1) <= p.bank),
+    call: canCall,
+    duel: g.round >= 2 && canCall,
+    raises: STAKES.filter((n) => n > g.stake && price(g, g.turn, n) <= p.bank),
   }
 }
-function settle(g, active) {
-  const best = active.reduce((i, j) => (compare(g.players[i].hand, g.players[j].hand) > 0 ? i : j))
-  const winners = active.filter((i) => compare(g.players[i].hand, g.players[best].hand) === 0)
-  winners.forEach(
-    (i, n) =>
-      (g.players[i].bank += Math.floor(g.pot / winners.length) + (n < g.pot % winners.length ? 1 : 0)),
-  )
-  g.winners = winners
+function settle(g, winner) {
+  g.players[winner].bank += g.pot
+  g.winners = [winner]
   g.turn = -1
-  g.log.push({ kind: 'end', winners, amount: g.pot, round: g.round })
+  g.log.push({ kind: 'end', winners: g.winners, amount: g.pot, round: g.round })
 }
 // The pending count tracks the seats still due to act in this circuit of the table.
 export function act(g, kind, value) {
@@ -123,7 +118,7 @@ export function act(g, kind, value) {
     g.players[value] &&
     !g.players[value].out
   ) {
-    event.amount = price(g) * 2
+    event.amount = price(g)
     event.other = value
     event.loser = compare(p.hand, g.players[value].hand) > 0 ? value : i
     // A duel can eliminate a seat that has not acted yet this round.
@@ -141,7 +136,7 @@ export function act(g, kind, value) {
   g.log.push(event)
   g.pending--
   const remaining = live(g)
-  if (remaining.length === 1 || (!g.pending && g.round >= MAX_ROUNDS)) settle(g, remaining)
+  if (remaining.length === 1) settle(g, remaining[0])
   else {
     if (!g.pending) {
       g.pending = remaining.length
@@ -160,7 +155,8 @@ export function bot(g, rng = Math.random) {
   if (available.look && (g.round >= 3 || rng() < (g.round === 1 ? 0.47 : 0.78))) return ['look']
   const [tier, high] = p.seen ? score(p.hand) : [-1, 0]
   const strength = !p.seen ? 0.42 : tier >= 2 ? 0.97 : tier === 1 ? 0.56 + high * 0.025 : (high - 7) * 0.062
-  const pressure = g.round * 0.049 + (g.stake - 10) / 315
+  // Long games should still leave strong hands a chance to play.
+  const pressure = Math.min(0.5, g.round * 0.049) + (g.stake - ANTE) / 315
   if (!available.call || (p.seen && rng() < Math.max(0.012, 0.4 + pressure - strength))) return ['fold']
   if (available.duel && rng() < Math.min(0.89, 0.085 * g.round + strength * 0.19)) {
     const targets = live(g).filter((k) => k !== i)
