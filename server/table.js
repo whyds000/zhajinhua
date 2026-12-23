@@ -7,6 +7,8 @@ import {
   viewedHand,
   startHand,
   validSingleRate,
+  validStakeLimit,
+  DEFAULT_STAKE_LIMIT,
   ANTE,
   INITIAL,
 } from '../src/game.js'
@@ -30,6 +32,7 @@ export function newTable() {
     winner: null,
     dealer: null,
     initial: INITIAL,
+    stakeLimit: DEFAULT_STAKE_LIMIT,
     bots: 0,
     capacity: 12,
     rate: null,
@@ -162,6 +165,9 @@ export function disconnect(s, id, now) {
   reconcile(s, now)
 }
 export function recover(s, now) {
+  // Tables saved before configurable limits used 40 for every hand.
+  s.stakeLimit ??= DEFAULT_STAKE_LIMIT
+  if (s.game) s.game.stakeLimit ??= DEFAULT_STAKE_LIMIT
   for (const id of s.order) s.offline[id] ??= now + GRACE
   reconcile(s, now)
 }
@@ -193,7 +199,7 @@ function deal(s, now, rng) {
     const { playerId, name, id, bank, bot } = p
     return { playerId, name, id, bank, bot }
   })
-  s.game = startHand(participants, dealer, s.rounds.length + 1, rng, s.rate)
+  s.game = startHand(participants, dealer, s.rounds.length + 1, rng, s.rate, s.stakeLimit)
   s.phase = 'playing'
   s.handId++
   s.winnerDeadline = null
@@ -386,12 +392,16 @@ function setBots(s, bots) {
   s.bots = bots
   s.capacity = Math.min(12, Math.max(1, active(s).filter((id) => funded(s, id)).length) + bots)
 }
+function setStakeLimit(s, limit) {
+  check(validStakeLimit(limit), '明注上限须为 20 的正整数倍，最高 10 亿分')
+  s.stakeLimit = limit
+}
 // Mutate a transaction-local draft only. The caller persists the archive and draft atomically.
 export function command(s, id, data, now, rng = random) {
   check(online(s, id), '请重新入桌')
   const { type } = data
   let archive
-  if (['begin', 'bots', 'reset', 'finish'].includes(type)) check(id === s.host, '仅限房主操作')
+  if (['begin', 'bots', 'stakeLimit', 'reset', 'finish'].includes(type)) check(id === s.host, '仅限房主操作')
   switch (type) {
     case 'begin':
       check(['lobby', 'finished'].includes(s.phase))
@@ -399,6 +409,7 @@ export function command(s, id, data, now, rng = random) {
         Number.isSafeInteger(data.initial) && data.initial >= ANTE && data.initial <= 1e9,
         '初始积分应为 10～10 亿的整数',
       )
+      setStakeLimit(s, data.stakeLimit === undefined ? DEFAULT_STAKE_LIMIT : data.stakeLimit)
       s.initial = data.initial
       s.people = Object.fromEntries(s.order.map((k) => [k, s.people[k]]))
       clearAccounts(s, now)
@@ -407,8 +418,22 @@ export function command(s, id, data, now, rng = random) {
       s.rate = null
       s.phase = 'between'
       s.notices = []
-      notice(s, '本场已开启，每人 ' + s.initial + ' 分。等待房主发牌。')
+      notice(
+        s,
+        `本场已开启，每人 ${s.initial} 分，明注上限 ${s.stakeLimit} 分，闷注上限 ${s.stakeLimit / 2} 分。等待房主发牌。`,
+      )
       break
+    case 'stakeLimit': {
+      check(s.phase === 'between', '只能在局间调整明注上限')
+      const before = s.stakeLimit
+      setStakeLimit(s, data.stakeLimit)
+      if (s.stakeLimit !== before)
+        notice(
+          s,
+          `房主${label(s.people[id])}将明注上限从 ${before} 分调至 ${s.stakeLimit} 分，闷注上限 ${s.stakeLimit / 2} 分，下一局生效。`,
+        )
+      break
+    }
     case 'bots':
       check(s.phase === 'between', '只能在局间调整人机')
       setBots(s, data.bots)
@@ -452,6 +477,7 @@ export function command(s, id, data, now, rng = random) {
       clearAccounts(s, now, type === 'reset')
       if (type === 'finish') {
         s.phase = 'finished'
+        s.stakeLimit = DEFAULT_STAKE_LIMIT
         s.deadline = s.winnerDeadline = s.dealer = s.winner = s.started = null
         notice(s, '本场已结束，最终排行与借贷明细已保存。')
       } else notice(s, '已保存历史并重置资金。')
@@ -522,6 +548,7 @@ export function view(s, id, now) {
     phase: s.phase,
     initial: s.initial,
     host: s.host,
+    stakeLimit: s.stakeLimit,
     dealer: s.dealer,
     bots: s.bots,
     rate: s.rate,

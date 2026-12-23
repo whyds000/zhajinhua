@@ -2,7 +2,7 @@ import './online.css'
 import { icon } from './icons.js'
 import { names, label, rateLabel, SYSTEM } from './identity.js'
 import { connectTable } from './network.js'
-import { ANTE } from './game.js'
+import { ANTE, STAKE_STEP, MAX_STAKE_LIMIT, validStakeLimit } from './game.js'
 import { clips } from './interactions.js'
 import { playClip, stopClip } from './sound.js'
 
@@ -12,8 +12,8 @@ const signed = (n) => (n > 0 ? '+' : '') + num(n)
 const when = (n) => new Date(n).toLocaleString('zh-CN', { hour12: false })
 const button = (key, text, css = '', value = '') =>
   `<button type="button" class="${css}" data-net="${key}" data-id="${value}">${text}</button>`
-const field = (id, title, value = '', min = 1, max = Number.MAX_SAFE_INTEGER) =>
-  `<label>${title}<input type="number" inputmode="numeric" id="${id}" step="1" min="${min}" max="${max}" value="${value}" required></label>`
+const field = (id, title, value = '', min = 1, max = Number.MAX_SAFE_INTEGER, step = 1) =>
+  `<label>${title}<input type="number" inputmode="numeric" id="${id}" step="${step}" min="${min}" max="${max}" value="${value}" required></label>`
 const setting = (content, action) => `<div class="net-line">${content}${action}</div>`
 const option = (id, text, selected) => `<option value="${id}" ${selected ? 'selected' : ''}>${text}</option>`
 const list = (id, title, choices) => `<label>${title}<select id="${id}">${choices}</select></label>`
@@ -267,7 +267,10 @@ export function createOnline({ update, say, prefs, save }) {
       '本桌成员 · ' + people.length + ' / 12',
       `<p>房主　${who(s.host)}　·　${s.phase === 'playing' ? '本局庄家　' + label(s.game.players[s.game.dealer]) : '发牌人　' + who(s.dealer ?? (setup ? s.host : null))}</p>` +
         `<p>${people.map((p) => label(p) + (p.playerId === s.me ? ' · 我' : '')).join('、') || '等待玩家入座'}</p>` +
-        `<p>每人初始 ${num(s.initial)} 分　·　单牌 ${rateLabel(s.rate)}</p>`,
+        `<p>每人初始 ${num(s.initial)} 分　·　单牌 ${rateLabel(s.rate)}</p>` +
+        (setup
+          ? ''
+          : `<p>${waiting() ? '下局' : '本局'}明注上限 ${num(s.stakeLimit)} 分　·　闷注上限 ${num(s.stakeLimit / 2)} 分</p>`),
     )
     if (host() && (setup || waiting())) {
       html += panel(
@@ -278,6 +281,11 @@ export function createOnline({ update, say, prefs, save }) {
             setup ? '' : button('bots', '更新人机', 'net-btn'),
           ) +
           '<p>真人优先入座。至少 2 人方可发牌。</p>' +
+          setting(
+            field('stake-limit', '明注上限', s.stakeLimit, STAKE_STEP, MAX_STAKE_LIMIT, STAKE_STEP),
+            setup ? '' : button('stakeLimit', '应用到下局', 'net-btn'),
+          ) +
+          '<p class="limit-hint">填 20 的倍数，最高 10 亿分。<output id="blind-limit" for="stake-limit"></output></p>' +
           (setup
             ? button('begin', '开启本场', 'confirm')
             : setting(
@@ -384,6 +392,10 @@ export function createOnline({ update, say, prefs, save }) {
     tab = null
     modal.close()
   }
+  function previewLimit() {
+    const limit = $('#stake-limit').valueAsNumber
+    $('#blind-limit').textContent = validStakeLimit(limit) ? `闷注上限 ${num(limit / 2)} 分` : '明注上限无效'
+  }
   function draw(preserve = false) {
     const titles = {
       join: '联机入桌',
@@ -427,6 +439,7 @@ export function createOnline({ update, say, prefs, save }) {
       if (el && (el.tagName !== 'SELECT' || Array.from(el.options).some((o) => o.value === value)))
         el.value = value
     }
+    if ($('#stake-limit')) previewLimit()
     if (expanded.length)
       for (const el of modal.querySelectorAll('details'))
         el.open = expanded.includes(el.querySelector('summary').textContent)
@@ -444,6 +457,9 @@ export function createOnline({ update, say, prefs, save }) {
   })
   modal.addEventListener('change', (e) => {
     if (e.target.id === 'archive') network.send({ type: 'report', archive: Number(e.target.value) })
+  })
+  modal.addEventListener('input', (e) => {
+    if (e.target.id === 'stake-limit') previewLimit()
   })
   modal.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.id === 'nickname') modal.querySelector('.confirm').click()
@@ -478,7 +494,12 @@ export function createOnline({ update, say, prefs, save }) {
         return
       }
       case 'begin':
-        return submit('begin', { initial: value('initial'), bots: value('bots') }, close)
+      case 'stakeLimit': {
+        if (!$('#stake-limit').reportValidity()) return
+        const data = { stakeLimit: value('stake-limit') }
+        if (action === 'begin') Object.assign(data, { initial: value('initial'), bots: value('bots') })
+        return submit(action, data, close)
+      }
       case 'bots':
         return submit('bots', { bots: value('bots') }, close)
       case 'natural':

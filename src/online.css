@@ -97,6 +97,30 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.online #popover[data-kind='raise'] {
+  right: max(2vw, var(--safe));
+  width: min(22em, 35vw);
+  padding-inline: 0.85em;
+  font-size: max(12px, 1em);
+}
+.online #popover[data-kind='raise'] small {
+  display: inline-block;
+  margin-left: 0.4em;
+  color: #ffcf82;
+  font-weight: 600;
+}
+.online .action:has(.large-bet) {
+  flex-direction: column;
+  gap: 0.06em;
+  min-width: 6.45em;
+}
+.online .action:has(.large-bet) svg {
+  display: none;
+}
+.online .action .large-bet {
+  font-size: 0.74em;
+  line-height: 1;
+}
 .online .choices .portrait {
   flex: none;
 }
@@ -142,6 +166,18 @@
   margin: 0.5em 0;
   overflow-wrap: anywhere;
   color: #d8d9e4;
+}
+#net-dialog .limit-hint {
+  margin-bottom: 1em;
+  font-size: 0.92em;
+}
+#blind-limit {
+  color: #ffda92;
+  white-space: nowrap;
+}
+#net-dialog #stake-limit,
+#net-dialog [data-net='stakeLimit'] {
+  min-height: 44px;
 }
 #net-dialog label {
   display: flex;

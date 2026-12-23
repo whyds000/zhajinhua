@@ -5,7 +5,11 @@ export const RANKS = '23456789TJQKA'
 export const SUITS = ['♠', '♥', '♣', '♦']
 export const INITIAL = 10000,
   ANTE = 10
-export const STAKES = [ANTE, 20, 40]
+export const DEFAULT_STAKE_LIMIT = 40,
+  STAKE_STEP = ANTE * 2,
+  MAX_STAKE_LIMIT = 1e9
+export const validStakeLimit = (n) =>
+  Number.isSafeInteger(n) && n >= STAKE_STEP && n <= MAX_STAKE_LIMIT && n % STAKE_STEP === 0
 export const NATURAL_SINGLE_RATE = (16440 / 22100) * 100
 export const validSingleRate = (rate) => Number.isInteger(rate) && rate >= 0 && rate <= 100
 export const rank = (card) => (card % 13) + 2
@@ -80,7 +84,14 @@ export function start(count = 12, hero = 4, last = null, rng = Math.random, sing
 }
 
 // Only the single-player wrapper above can replenish a seat or rotate the dealer.
-export function startHand(roster, dealer, number, rng = Math.random, singleRate = null) {
+export function startHand(
+  roster,
+  dealer,
+  number,
+  rng = Math.random,
+  singleRate = null,
+  stakeLimit = DEFAULT_STAKE_LIMIT,
+) {
   const count = roster.length
   if (
     count < 2 ||
@@ -90,6 +101,7 @@ export function startHand(roster, dealer, number, rng = Math.random, singleRate 
     roster.some((p) => !Number.isSafeInteger(p.bank) || p.bank < ANTE)
   )
     throw new RangeError('参赛名单无效')
+  if (!validStakeLimit(stakeLimit)) throw new RangeError('明注上限无效')
   const hands = deal(count, rng, singleRate)
   const players = roster.map((player, i) => ({
     ...player,
@@ -106,6 +118,7 @@ export function startHand(roster, dealer, number, rng = Math.random, singleRate 
     number,
     round: 1,
     stake: ANTE,
+    stakeLimit,
     pot: count * ANTE,
     dealer,
     turn: (dealer + 1) % count,
@@ -140,18 +153,24 @@ export function look(g, seat, index) {
 // The table tracks the seen price. Both prices start at 10 until someone bets blind or raises.
 export const blindPrice = (g) => Math.max(ANTE, g.stake / 2)
 export const price = (g, i = g.turn) => (g.players[i].seen ? g.stake : blindPrice(g))
+export const betLimit = (g, seen) => (seen ? g.stakeLimit : g.stakeLimit / 2)
 export function legal(g) {
   if (g.winners.length) return { raises: [] }
   const p = g.players[g.turn],
     cost = price(g),
     canCall = p.bank >= cost,
-    limit = Math.min(p.bank, p.seen ? STAKES.at(-1) : STAKES.at(-1) / 2)
+    limit = betLimit(g, p.seen)
+  // The final step is the table limit, never a player's remaining balance.
+  const raises = []
+  for (let amount = ANTE * 2; amount < limit && amount <= p.bank; amount *= 2)
+    if (amount > cost) raises.push(amount)
+  if (limit > cost && limit <= p.bank) raises.push(limit)
   return {
     look: maskOf(p) !== ALL_CARDS || (p.hand != null && !fullyShown(p.hand)),
     fold: true,
     call: canCall,
     duel: g.round >= 2 && canCall,
-    raises: STAKES.filter((n) => n > cost && n <= limit),
+    raises,
   }
 }
 function settle(g, winner) {

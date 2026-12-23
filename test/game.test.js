@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   start,
+  startHand,
   act,
   look,
   viewedHand,
@@ -93,6 +94,59 @@ test('0～3 张在各档明注下的跟注、加注、比牌和余额边界', ()
       assert.equal(g.players[0].hasBetBlind, !count)
     }
   }
+})
+
+test('明闷注各自翻倍到精确上限，余额只过滤档位，单机仍是 40', () => {
+  assert.equal(start(2).stakeLimit, 40)
+  for (const [limit, blind, seen] of [
+    [20, [], [20]],
+    [40, [20], [20, 40]],
+    [80, [20, 40], [20, 40, 80]],
+    [100, [20, 40, 50], [20, 40, 80, 100]],
+    [200, [20, 40, 80, 100], [20, 40, 80, 160, 200]],
+    [500, [20, 40, 80, 160, 250], [20, 40, 80, 160, 320, 500]],
+  ]) {
+    const g = startHand([{ bank: 1000 }, { bank: 1000 }], 1, 1, Math.random, null, limit)
+    assert.equal(g.stake, 10)
+    assert.deepEqual(legal(g).raises, blind)
+    assert.ok(!act(g, 'raise', limit))
+    assert.ok(look(g, 0, 1))
+    assert.deepEqual(legal(g).raises, seen)
+    g.players[0].bank = limit - 1
+    assert.deepEqual(legal(g).raises, seen.slice(0, -1))
+    assert.ok(!act(g, 'raise', limit - 1))
+    assert.ok(!act(g, 'raise', limit))
+    g.players[0].bank = limit
+    assert.ok(act(g, 'raise', limit))
+    assert.equal(g.players[0].bank, 0)
+    assert.equal(price(g), limit / 2)
+    assert.deepEqual(legal(g).raises, [])
+    assert.ok(act(g, 'call'))
+    assert.equal(g.pot, 20 + limit + limit / 2)
+    assert.equal(g.stake, limit)
+  }
+})
+
+test('闷牌加到非翻倍上限后，跟注和比牌仍按翻开第一张牌前后的价格扣款', () => {
+  const g = startHand([{ bank: 1000 }, { bank: 1000 }], 1, 1, Math.random, null, 100)
+  assert.ok(act(g, 'raise', 40))
+  assert.equal(g.stake, 80)
+  assert.deepEqual(legal(g).raises, [50])
+  assert.ok(act(g, 'raise', 50))
+  assert.equal(g.stake, 100)
+  assert.equal(price(g), 50)
+  assert.deepEqual(legal(g).raises, [])
+  const blind = structuredClone(g)
+  assert.ok(act(blind, 'duel', 1))
+  assert.equal(blind.log.at(-2).amount, 50)
+  assert.ok(look(g, 0, 2))
+  assert.equal(price(g), 100)
+  assert.deepEqual(legal(g).raises, [])
+  assert.ok(act(g, 'call'))
+  assert.equal(g.players[0].bank, 850)
+  assert.ok(look(g, 1, 0))
+  assert.ok(act(g, 'duel', 0))
+  assert.equal(g.log.at(-2).amount, 100)
 })
 
 test('先闷跟再看一张保留加付，先看一张再跟不算闷注', () => {

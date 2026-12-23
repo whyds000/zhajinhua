@@ -13,12 +13,12 @@ import {
   live,
   price,
   blindPrice,
+  betLimit,
   face,
   suit,
   score,
   SUITS,
   TYPES,
-  STAKES,
   ANTE,
   NATURAL_SINGLE_RATE,
   validSingleRate,
@@ -32,6 +32,7 @@ import { label } from './identity.js'
 const $ = (s) => document.querySelector(s)
 const pad = (n) => String(n).padStart(2, '0')
 const num = (n) => n.toLocaleString('en-US')
+const betAmount = (n) => (n >= 10000 ? `<b class="large-bet">${num(n)}</b>` : `<b>${n}</b>`)
 const labels = { look: '看牌', fold: '弃牌', duel: '比牌', raise: '加注', call: '跟注', next: '下一局' }
 const prefs = {
   count: 12,
@@ -295,9 +296,13 @@ function render(events = []) {
   const options = g.waiting ? {} : legal(g)
   if (over || !hero || hero.out || (mine && !options.call)) auto = false
   const hands = visibleHands(g, me, !!online, revealedOpponents)
-  $('#round').innerHTML = g.waiting
+  const round = g.waiting
     ? '联机 · ' + g.players.length + ' 人'
     : '第 ' + pad(g.number) + ' 局 <i></i> 第 ' + g.round + ' 轮'
+  let limitLabel = ''
+  if (online?.state.phase === 'between') limitLabel = '下局封顶 ' + num(online.state.stakeLimit)
+  if (online?.state.phase === 'playing') limitLabel = '明注封顶 ' + num(g.stakeLimit)
+  $('#round').innerHTML = round + (limitLabel ? '<i></i>' + limitLabel : '')
   $('#pot').innerHTML = g.waiting
     ? '<div class="pot-label">生肖牌桌</div><b>' + g.players.length + ' / 12</b>'
     : '<div class="pot-label">底 池</div><b>' +
@@ -305,9 +310,9 @@ function render(events = []) {
       '</b><div class="pot-info">底注 <em>' +
       ANTE +
       '</em><i></i>闷注 <em>' +
-      blindPrice(g) +
+      num(blindPrice(g)) +
       '</em><i></i>明注 <em>' +
-      g.stake +
+      num(g.stake) +
       '</em></div>'
   $('#players').innerHTML = g.players
     .map((p, i) => {
@@ -406,20 +411,20 @@ function render(events = []) {
       looking = online?.looking,
       call = looking ? g.stake : price(g, me),
       raise = mine && !looking && options.raises.length === 1 ? options.raises[0] : null,
-      capped = g.stake === STAKES.at(-1)
+      capped = call >= betLimit(g, hero.seen || looking)
     const buttons =
       btn('fold', '弃牌', mine) +
       btn('look', all ? '已看牌' : '全部看牌', !all, all ? '已看牌' : '免费翻开剩余手牌') +
-      btn('call', '跟注 <b>' + call + '</b>', mine && hero.bank >= call, '跟注 ' + call) +
+      btn('call', '跟注 ' + betAmount(call), mine && hero.bank >= call, '跟注 ' + call) +
       btn(
         'raise',
-        capped ? '已封顶' : raise ? '加注 <b>' + raise + '</b>' : '加注',
+        capped ? '已封顶' : raise ? '加注 ' + betAmount(raise) : '加注',
         mine && !looking && options.raises.length,
         raise ? '加至 ' + raise : '',
       ) +
       btn(
         'duel',
-        g.round === 1 ? '比牌' : '比牌 <b>' + call + '</b>',
+        g.round === 1 ? '比牌' : '比牌 ' + betAmount(call),
         mine && !looking && options.duel,
         g.round === 1 ? '第二轮起可比牌' : '比牌费用 ' + call,
       )
@@ -527,10 +532,13 @@ function chooseAction(kind) {
   }
   pop.dataset.kind = kind
   pop.hidden = false
+  const limit = raising && online ? betLimit(g, g.players[mySeat()].seen) : null
   const buttons = choices
     .map((i) => {
-      const avatar = raising ? '' : '<span class="portrait" style="--id:' + g.players[i].id + '"></span>'
-      return '<button data-value="' + i + '">' + avatar + (raising ? '加至 ' + i : seated(i)) + '</button>'
+      const text = raising
+        ? '加至 ' + num(i) + (i === limit ? '<small>封顶</small>' : '')
+        : `<span class="portrait" style="--id:${g.players[i].id}"></span>${seated(i)}`
+      return `<button data-value="${i}">${text}</button>`
     })
     .join('')
   pop.innerHTML =
@@ -541,13 +549,22 @@ function chooseAction(kind) {
     buttons +
     '</div>'
 }
-const rules =
+const rules = () =>
   '<ol class="rules">' +
-  '<li>每人初始 10,000 分，每局先下 10 分底注，发 3 张牌。从庄家下家起顺时针行动。积分仅用于这张牌桌。</li>' +
+  (online ? '<li>初始积分由房主设置' : '<li>每人初始 10,000 分') +
+  '，每局先下 10 分底注，发 3 张牌。从庄家下家起顺时针行动。积分仅用于这张牌桌。</li>' +
   '<li>出局前随时可点自己的暗牌逐张翻开，或点「全部看牌」。看牌免费，不占行动机会。翻开第一张起按明注计费，三张全开才显示牌型。底注不算闷牌。</li>' +
-  '<li>有人闷 10 分，明注就至少为 20 分。明注 20 分时仍可闷 10 分。有人闷 20 分或明牌加至 40 分后，闷注 20 分、明注 40 分封顶。即使后来所有人都看牌，本局也不降价。</li>' +
+  '<li>有人闷 10 分，明注就至少为 20 分。明注 20 分时仍可闷 10 分。' +
+  (online
+    ? '房主在开场或局间设置明注上限，闷注上限为其一半。加注金额从 10 分起逐档翻倍，最后一档可直接加到上限。点「牌桌」查看上限。'
+    : '有人闷 20 分或明牌加至 40 分后，闷注 20 分、明注 40 分封顶。') +
+  '即使后来所有人都看牌，本局也不降价。</li>' +
   '<li>第 2 轮起可选一名对手比牌。只有发起人支付自己的跟注额，闷牌也能直接比。牌小的一方出局，同点时发起人输。</li>' +
-  '<li>不限轮数，其他人都弃牌或比牌出局后，最后一人赢得全部底池。积分不够跟注时须弃牌，下局不足底注时补至 10,000 分。</li>' +
+  '<li>不限轮数，其他人都弃牌或比牌出局后，最后一人赢得全部底池。' +
+  (online
+    ? '行动限时 30 秒。余额不足可借款，超时自动弃牌。上局赢家下局坐庄。轮到你时可点「互动」选择音频，全桌播放，不重置计时。'
+    : '积分不够跟注时须弃牌，下局不足底注时补至 10,000 分。') +
+  '</li>' +
   '<li>赢家闷跟或闷加过至少一次，且牌型是顺金或豹子（飞机），每个输家就要另付（开局人数 − 1）× 10 分。先闷后看也算，提前弃牌也要付，余额不足时付剩余积分。5 人局每家付 40 分，赢家多收 160 分。6 人局每家付 50 分，赢家多收 250 分。</li>' +
   '<li>牌型从大到小</li></ol><div class="ranking">豹子 › 顺金 › 金花 › 顺子 › 对子 › 单张</div>' +
   '<p>相同牌型先比大牌，对子先比对子的点数。A 最大，A23 是最小顺子，K A 2 不成顺。不比花色，235 没有特殊规则。</p>'
@@ -590,14 +607,7 @@ function modal(type) {
       '<p id="changes"></p><button class="confirm" data-cmd="save">完成</button>'
   } else if (type === 'rules') {
     title = '炸金花玩法'
-    body = online
-      ? rules
-          .replace('每人初始 10,000 分', '初始积分由房主设置')
-          .replace(
-            '积分不够跟注时须弃牌，下局不足底注时补至 10,000 分。',
-            '行动限时 30 秒。余额不足可借款，超时自动弃牌。上局赢家下局坐庄。轮到你时可点「互动」选择音频，全桌播放，不重置计时。',
-          )
-      : rules
+    body = rules()
   } else {
     title = '本局记录'
     body =
