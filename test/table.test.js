@@ -39,11 +39,12 @@ test('同名、满桌与人机替补，开局名单固定，只有本人能看�
     send(s, 0, 'deal')
     assert.equal(s.game.players.length, n)
     assert.equal(s.game.turn, 1)
-    assert.throws(() => play(s, 0, 'look'))
+    assert.throws(() => play(s, 0, 'call'))
     add(s, 2)
     assert.equal(s.game.players.length, n)
     assert.deepEqual(view(s, 'p2').seats, ['p0', 'p1'])
     assert.throws(() => send(s, 2, 'borrow', { to: 'p1', amount: 10 }))
+    assert.throws(() => play(s, 2, 'look', 1))
     assert.ok(view(s, 'p1').game.players.every((p) => !p.hand))
     play(s, 1, 'look')
     assert.ok(view(s, 'p1').game.players[1].hand)
@@ -68,6 +69,33 @@ test('同名、满桌与人机替补，开局名单固定，只有本人能看�
   send(full, 1, 'leave')
   assert.ok(view(full, 'p12').seats.includes('p12'))
   assert.equal(new Set(lineup(full).map((p) => p.id)).size, 12)
+})
+
+test('他人行动期间看牌和重连仅恢复本人已翻的牌，出局后不能再翻', () => {
+  const s = setup(3)
+  send(s, 0, 'deal')
+  const p = s.game.players[0]
+  const [a, b] = p.hand
+  send(s, 0, 'act', { seat: 1, kind: 'look', value: 1 }, 3500)
+  assert.deepEqual(view(s, 'p0').game.players[0].hand, [null, b, null])
+  const publicGame = view(s, 'p1').game
+  assert.ok(publicGame.players[0].seen)
+  assert.equal(publicGame.players[0].hand, null)
+  assert.ok(publicGame.players.every((row) => !('seenMask' in row)))
+  play(s, 0, 'look', 0, 4000)
+  assert.deepEqual(view(s, 'p1').game, publicGame)
+  disconnect(s, 'p0', 5000)
+  add(s, 0, 6800)
+  assert.deepEqual(view(s, 'p0').game.players[0].hand, [a, b, null])
+  assert.equal(s.deadline, 30000)
+  assert.equal(s.game.turn, 1)
+  assert.equal(s.game.pending, 3)
+  for (const i of [1, 2]) play(s, i, 'call')
+  play(s, 0, 'fold')
+  assert.throws(() => play(s, 0, 'look', 2))
+  play(s, 1, 'fold')
+  assert.deepEqual(view(s, 'p2').game.players[0].hand, p.hand)
+  assert.throws(() => play(s, 2, 'look'))
 })
 
 test('比牌仅发起人可见，重连恢复。换庄、连庄、概率和超时发牌', () => {

@@ -1,7 +1,8 @@
 import * as T from 'three'
+import { batchFixtures } from './geometry.js'
+import { floorY } from './table-view.js'
 
-// The camera faces the back wall. Widths are in room units, with 9.4 units
-// visible vertically at the depth of the main lanterns.
+// Local room units are converted to table coordinates just once, at the root.
 function paint(w, h, draw) {
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -151,8 +152,9 @@ function silk(c, w, h) {
   for (const y of [20, 28, 225, 233]) c.fillRect(0, y, w, 3)
 }
 export function createRoom(sky) {
-  const room = new T.Scene()
-  const camera = new T.PerspectiveCamera((2 * Math.atan(0.47) * 180) / Math.PI, 1, 0.1, 80)
+  const room = new T.Group()
+  room.scale.setScalar(112)
+  room.position.set(0, floorY + room.scale.y, 615)
   const plain = (color) => new T.MeshBasicMaterial({ color })
   const surface = (map) => new T.MeshBasicMaterial({ map })
   const wood = new T.MeshPhongMaterial({ color: 0x652119, specular: 0xa14e29, shininess: 19 })
@@ -212,16 +214,13 @@ export function createRoom(sky) {
       mesh(walls, pole, mat, x, y, z).scale.set(r, h, r)
     }
   }
-  room.background = new T.Color(0x100917)
-  room.add(new T.HemisphereLight(0xffc391, 0x863535, 1.1))
-  const key = new T.DirectionalLight(0xffca80, 1.7)
-  key.position.set(-1, 2, 4)
-  room.add(key)
-  const view = mesh(room, quad, surface(sky), 2.63, 1.28, -18)
-  view.scale.set(22, 14.5, 1)
-  const floor = mesh(room, quad, surface(paint(1024, 1024, floorboards)), 0, -1, -7)
+  const view = mesh(room, quad, surface(sky), 6.46, -2.52, -18)
+  // Extend the upper edge above the moon gate for tablets and the development camera.
+  sky.repeat.y = 1.5
+  view.scale.set(28, 24, 1)
+  const floor = mesh(room, quad, surface(paint(1024, 1024, floorboards)), 0, -1, -1)
   floor.rotation.x = -Math.PI / 2
-  floor.scale.set(26, 13, 1)
+  floor.scale.set(38, 24, 1)
   // Side walls turn towards the viewer. Their columns sit in front of the screens.
   const curtain = drapery()
   for (const side of [-1, 1]) {
@@ -251,8 +250,8 @@ export function createRoom(sky) {
     }
     halo(walls, side * 7.2, -1.56, -8.9, 3, 2.2, 0.18)
   }
-  for (const y of [0.7, 1.02]) mesh(room, box, wood, 0, y, -13.1).scale.set(9, 0.14, 0.14)
-  for (let i = -6; i <= 6; i++) mesh(room, box, wood, i * 0.65, 0, -13.1).scale.set(0.09, 2, 0.09)
+  for (const y of [0.21, 0.53]) mesh(room, box, wood, 0, y, -13.1).scale.set(9, 0.14, 0.14)
+  for (let i = -6; i <= 6; i++) mesh(room, box, wood, i * 0.65, -0.43, -13.1).scale.set(0.09, 2, 0.09)
   const paper = surface(paint(512, 256, silk))
   const lanternShape = new T.LatheGeometry(
     [
@@ -289,34 +288,23 @@ export function createRoom(sky) {
       tassel.rotation.z = sign * 0.158
     }
     const bloom = halo(group, 0, 0, 0.64, 3.9, 3.9, 0.56)
+    batchFixtures(group)
+    group.scale.setScalar(far ? 0.58 : 0.89)
+    group.position.set(side * (far ? 2.03 : 7.48), far ? 1.59 : 1.72, far ? -11.95 : -8.18)
     lamps.push({ group, side, far, bloom })
   }
   for (const side of [-1, 1]) {
     lantern(side, false)
     lantern(side, true)
   }
-  function fit(w, h) {
-    camera.aspect = w / h
-    camera.updateProjectionMatrix()
-    const tall = w <= h
-    walls.scale.x = Math.min(1, camera.aspect / 1.68)
-    view.position.x = 5.9 - 4.3 * walls.scale.x
-    view.position.y = tall ? 1.46 : 1.28
-    for (const { group, side, far } of lamps) {
-      const x = far ? 1.57 * walls.scale.x : 4.15 * camera.aspect
-      group.visible = !far || camera.aspect > 1.23
-      group.scale.setScalar(far ? 0.59 : tall ? Math.min(0.59, camera.aspect * 0.86) : 0.82 * walls.scale.x)
-      group.position.set(side * x, far ? 4.78 : tall ? 3.12 : 2.63, far ? -11.95 : -10)
-    }
-  }
-  function render(renderer, t) {
-    camera.position.x = Math.sin(t * 0.27) * 0.035 * walls.scale.x
+  batchFixtures(walls)
+  batchFixtures(room)
+  function animate(t) {
     for (const { group, side, far, bloom } of lamps) {
       const angle = Math.sin(t * 1.28 + side * 2 + Number(far))
       group.rotation.z = angle * 0.042
       bloom.material.opacity = 0.54 + angle * 0.055
     }
-    renderer.render(room, camera)
   }
-  return { fit, render }
+  return { room, animate }
 }

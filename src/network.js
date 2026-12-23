@@ -1,3 +1,5 @@
+import { fullyShown, legal } from './game.js'
+
 // A single authenticated socket owns the controllable seat. Never replay an
 // uncertain action after a disconnect. The committed snapshot is authoritative.
 export function connectTable({ receive, status }) {
@@ -7,7 +9,15 @@ export function connectTable({ receive, status }) {
     attempt = 0,
     joined = false,
     pending = null,
+    deferredCall,
     state
+  // Independent look requests may be in flight together. An omitted index opens the rest.
+  const looks = new Map()
+  function clearLooks() {
+    looks.clear()
+    deferredCall = null
+  }
+  const looking = () => looks.size > 0 && !state.game.players[state.game.seat].seen
   const send = (message) => {
     if (ws?.readyState !== WebSocket.OPEN) return false
     ws.send(JSON.stringify(message))
@@ -15,6 +25,7 @@ export function connectTable({ receive, status }) {
   }
   function reconnect() {
     pending = null
+    clearLooks()
     status('断线重连中…')
     retry = setTimeout(open, Math.min(10000, 800 * 2 ** attempt++))
   }
@@ -41,13 +52,29 @@ export function connectTable({ receive, status }) {
         }
       }
       if (msg.type === 'state') {
+        const g = msg.game
+        const me = g?.players[g.seat]
+        if (msg.handId !== state?.handId || !me || me.out || g.winners.length) clearLooks()
         state = msg
+        for (const index of looks.keys())
+          if (index === undefined ? fullyShown(me.hand) : me.hand?.[index] != null) looks.delete(index)
+        // A quick follow-up call must wait for the first private face and its new price.
+        if (deferredCall && me.seen) {
+          const { round, stake } = deferredCall
+          deferredCall = null
+          if (g.turn === g.seat && g.round === round && g.stake === stake && legal(g).call)
+            submit('act', { kind: 'call' })
+        }
         joined = true
         try {
           sessionStorage.setItem('zjh.joined', '1')
         } catch {}
       }
       if (msg.type === 'error' || msg.type === 'ok') {
+        if (msg.type === 'error') {
+          for (const [index, op] of looks) if (op === msg.op) looks.delete(index)
+          if (!looks.size) deferredCall = null
+        }
         if (pending && pending.op === msg.op) {
           const callback = pending.done
           pending = null
@@ -75,12 +102,31 @@ export function connectTable({ receive, status }) {
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) location.reload()
   })
+  function submit(type, data = {}, done) {
+    if (!state) return
+    const reveal = type === 'act' && data.kind === 'look'
+    if (reveal) {
+      if (looks.has(data.value) || looks.has(undefined)) return
+      const hand = state.game.players[state.game.seat].hand
+      if (data.value === undefined && [0, 1, 2].every((i) => hand?.[i] != null || looks.has(i))) return
+    } else {
+      if (pending || deferredCall) return
+      if (type === 'act' && looking() && data.kind === 'call') {
+        const { round, stake } = state.game
+        deferredCall = { round, stake }
+        return
+      }
+    }
+    const op = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('_')
+    if (!send({ type, ...data, op, version: state.version, handId: state.handId })) return
+    if (reveal) looks.set(data.value, op)
+    else pending = { op, done }
+  }
   return {
     send,
-    submit(type, data = {}, done) {
-      if (pending || !state) return
-      const op = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('_')
-      if (send({ type, ...data, op, version: state.version, handId: state.handId })) pending = { op, done }
+    submit,
+    get looking() {
+      return looking()
     },
   }
 }

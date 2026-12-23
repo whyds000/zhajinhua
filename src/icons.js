@@ -1,7 +1,4 @@
 const shapes = {
-  mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/>',
-  micOff:
-    '<path d="M9 5a3 3 0 0 1 6 0v5m0 4a3 3 0 0 1-6-2V8M5 10v2a7 7 0 0 0 12 5m2-4v-3M12 19v3m-3 0h6M3 3l18 18"/>',
   rules:
     '<path d="M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14M5 9q2-.6 4 0m-4 4q2-.6 4 0m6-4q2-.6 4 0m-4 4q2-.6 4 0"/>',
   sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/>',

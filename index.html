@@ -41,6 +41,14 @@
       <div id="announce" class="sr-only" aria-live="polite"></div>
       <dialog id="dialog"></dialog>
     </main>
+    <dialog id="rotate" aria-labelledby="rotate-title">
+      <svg viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+        <rect x="10" y="26" width="60" height="32" rx="6" transform="rotate(-28 40 42)"/>
+        <path d="M56 29l5 10M11 30A30 30 0 0 1 45 9m-6-7 7 7-9 6M69 53A30 30 0 0 1 35 74m6 6-7-6 9-6"/>
+      </svg>
+      <h2 id="rotate-title">请将手机横过来继续游戏</h2>
+      <p></p>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

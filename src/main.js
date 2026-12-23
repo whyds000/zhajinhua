@@ -1,10 +1,13 @@
 import './font.css'
 import './style.css'
-import { createScene, seats } from './scene.js'
+import { createScene } from './scene.js'
+import { staticSeats, tableSeats, visibleHands } from './table-view.js'
 import { names } from './zodiac.js'
 import {
   start,
   act,
+  look,
+  fullyShown,
   bot,
   legal,
   live,
@@ -21,7 +24,8 @@ import {
   validSingleRate,
 } from './game.js'
 import { icon } from './icons.js'
-import { unlock, sound } from './sound.js'
+import { unlock, sound, stopClip } from './sound.js'
+import { clips } from './interactions.js'
 import { createOnline, waitingGame, intermission } from './online.js'
 import { label } from './identity.js'
 
@@ -56,6 +60,7 @@ const revealedOpponents = new Set()
 let online,
   g,
   layout,
+  actionButtons,
   auto = false,
   timer,
   toastTimer,
@@ -123,31 +128,65 @@ function describe(e) {
     name(e.seat) + ' ' + (e.timeout ? '自动弃牌' : labels[e.kind]) + (e.amount ? ' ' + num(e.amount) : '')
   )
 }
-function syncTable(state, previous) {
+function syncTable(state, previous, resuming) {
   const next = state.game ?? waitingGame(state)
   const fresh = !g || next.waiting || g.waiting || state.handId !== previous?.handId || g.seat !== next.seat
-  const changed = g && next.log.length !== g.log.length
+  const effects = !resuming && !vertical.matches && !document.hidden
+  const events = !fresh && effects ? next.log.slice(g.log.length) : []
+  const dealLive =
+    effects && fresh && previous && previous.handId !== state.handId && !next.waiting && next.log.length === 1
+  const oldHand = g?.players[g.seat]?.hand
+  const newHand = next.players[next.seat]?.hand
+  if (
+    !fresh &&
+    effects &&
+    !next.winners.length &&
+    oldHand &&
+    newHand?.some((c, j) => c != null && oldHand[j] == null)
+  )
+    play('look')
   g = next
-  if (fresh || !myTurn()) closePop()
+  if (fresh || resuming || !myTurn() || (!oldHand && newHand)) closePop()
   if (fresh || g.winners.length) auto = false
   if (fresh && !g.waiting && !g.winners.length) {
     if (dialog.open) dialog.close()
     $('#toast').classList.remove('show')
-    play('deal')
+    if (dealLive) play('deal')
   }
   controls()
-  if (fresh) placeSeats()
-  else render()
-  if (!fresh && changed) {
-    const e = g.log.at(g.winners.length ? -2 : -1)
+  if (fresh || resuming) placeSeats(dealLive ? g.log : [])
+  else render(events)
+  for (const e of events) {
+    if (e.kind === 'end') {
+      play(g.winners.includes(mySeat()) ? 'win' : 'end')
+      continue
+    }
     play(e.kind)
     if (e.kind === 'duel') say(describe(e))
-    if (e.amount && prefs.motion) scene ? scene.toss(e.seat) : tossCoin(e.seat)
-    if (g.winners.length) play(g.winners.includes(mySeat()) ? 'win' : 'end')
+    if (e.amount && prefs.motion && !scene) tossCoin(e.seat)
   }
-  schedule()
+  if (fresh || resuming || g.turn !== previous?.game?.turn) schedule()
 }
-const portrait = matchMedia('(max-aspect-ratio: 1/1)')
+const vertical = matchMedia('(orientation: portrait)')
+const rotate = $('#rotate')
+rotate.addEventListener('cancel', (e) => e.preventDefault())
+function orientation() {
+  $('#game').inert = vertical.matches
+  if (vertical.matches) {
+    clearTimeout(timer)
+    rotate.querySelector('p').textContent = online ? '联机牌局计时继续' : '单机牌局已暂停'
+    if (!rotate.open) rotate.showModal()
+  } else {
+    if (rotate.open) rotate.close()
+    scene?.fit()
+    if (scene && g) {
+      layout = tableSeats(g.players.length, mySeat())
+      render()
+    }
+    schedule()
+  }
+}
+vertical.addEventListener('change', orientation)
 function deal(reset) {
   clearTimeout(timer)
   clearTimeout(toastTimer)
@@ -159,75 +198,95 @@ function deal(reset) {
   closePop()
   controls()
   play('deal')
-  placeSeats()
+  placeSeats(g.log)
   schedule()
 }
-portrait.addEventListener('change', placeSeats)
-function placeSeats() {
-  if (!g) return
-  const positions = seats(g.players.length, portrait.matches)
+function placeSeats(events) {
   const me = mySeat()
-  layout = positions.map((_, i) => positions[(i + positions.length - Math.max(0, me)) % positions.length])
+  layout = (scene ? tableSeats : staticSeats)(g.players.length, me)
   $('#hands').innerHTML = g.waiting
     ? ''
     : g.players
-        .map((p, i) => {
+        .map((_, i) => {
           const { cardX, cardY, angle } = layout[i]
           const deg = i === me ? 0 : Math.sin(angle * 2) * -11
+          const style = scene
+            ? ''
+            : pos(cardX, cardY) +
+              ';--tilt:' +
+              deg +
+              'deg;--fromX:' +
+              (800 - cardX) / 16 +
+              'cqw;--fromY:' +
+              (454 - cardY) / 16 +
+              'cqw'
+          const slots = [0, 1, 2]
+            .map((j) => {
+              const hit = '<button data-card="' + j + '" disabled'
+              if (scene) return hit + '></button>'
+              return (
+                hit +
+                ' class="slot" style="--j:' +
+                j +
+                ';--wait:' +
+                (j * 180 + i * 12) +
+                'ms"><span class="flip"><span class="back"></span><span class="face"></span></span></button>'
+              )
+            })
+            .join('')
           return (
-            '<div class="hand ' +
+            '<div role="group" class="hand ' +
             (i === me ? 'mine' : '') +
             '" id="hand' +
             i +
             '" style="' +
-            pos(cardX, cardY) +
-            ';--tilt:' +
-            deg +
-            'deg;--fromX:' +
-            (800 - cardX) / 16 +
-            'cqw;--fromY:' +
-            (454 - cardY) / 16 +
-            'cqw">' +
-            (p.hand ?? [null, null, null])
-              .map(
-                (_, j) =>
-                  '<div class="slot" style="--j:' +
-                  j +
-                  ';--wait:' +
-                  (j * 180 + i * 12) +
-                  'ms"><div class="flip"><div class="back"></div><div class="face"></div></div></div>',
-              )
-              .join('') +
-            '<div class="type"></div></div>'
+            style +
+            '">' +
+            slots +
+            '<span class="type"></span></div>'
           )
         })
         .join('')
   $('#pick').hidden = me < 0
-  if (me >= 0) $('#pick').style.cssText = pos(layout[me].x, layout[me].y)
-  render()
+  if (!scene && me >= 0) $('#pick').style.cssText = pos(layout[me].x, layout[me].y)
+  render(events)
 }
-function showCards(i) {
-  const hand = $('#hand' + i),
-    p = g.players[i]
-  if (!hand.classList.contains('revealed')) {
-    hand.querySelectorAll('.face').forEach((el, j) => {
-      const c = p.hand[j],
-        red = suit(c) % 2
-      el.classList.toggle('red', !!red)
-      el.innerHTML =
-        '<span>' +
+function showCards(hand, cards, canLook) {
+  const labels = []
+  hand.querySelectorAll('[data-card]').forEach((button, j) => {
+    const c = cards?.[j]
+    const shown = c != null
+    const text = shown ? SUITS[suit(c)] + face(c) : '暗牌'
+    labels.push(text)
+    button.disabled = !shown && !canLook
+    button.setAttribute('aria-label', shown ? text : (canLook ? '查看' : '') + '第' + (j + 1) + '张暗牌')
+    if (button.classList.contains('shown') === shown) return
+    button.classList.toggle('shown', shown)
+    if (scene) return
+    const el = button.querySelector('.face')
+    el.classList.toggle('red', shown && !!(suit(c) % 2))
+    el.innerHTML = shown
+      ? '<span>' +
         face(c) +
         '</span><small>' +
         SUITS[suit(c)] +
         '</small><strong>' +
         SUITS[suit(c)] +
         '</strong>'
-    })
-    hand.classList.add('revealed')
-    hand.querySelector('.type').textContent = TYPES[score(p.hand)[0]]
-  }
+      : ''
+  })
+  const all = fullyShown(cards)
+  hand.classList.toggle('revealed', all)
+  hand.querySelector('.type').textContent = all ? TYPES[score(cards)[0]] : ''
+  hand.setAttribute('aria-label', labels.join(' '))
 }
-function render() {
+function setActions(html) {
+  // A look from another seat must not replace a button between pointerdown and click.
+  if (html === actionButtons) return
+  $('#actions').innerHTML = html
+  actionButtons = html
+}
+function render(events = []) {
   const over = !!g.winners.length,
     mine = myTurn(),
     me = mySeat(),
@@ -235,7 +294,7 @@ function render() {
     last = g.log.at(-1)
   const options = g.waiting ? {} : legal(g)
   if (over || !hero || hero.out || (mine && !options.call)) auto = false
-  scene?.show(g, layout, prefs.motion)
+  const hands = visibleHands(g, me, !!online, revealedOpponents)
   $('#round').innerHTML = g.waiting
     ? '联机 · ' + g.players.length + ' 人'
     : '第 ' + pad(g.number) + ' 局 <i></i> 第 ' + g.round + ' 轮'
@@ -257,7 +316,7 @@ function render() {
         winner = g.winners.includes(i)
       const hand = $('#hand' + i)
       const self = i === me
-      if (!g.waiting && (online ? p.hand : over || (self && p.seen) || revealedOpponents.has(i))) showCards(i)
+      if (hand) showCards(hand, hands[i], self && !p.out && !over)
       hand?.classList.toggle('lost', !!p.out && !over)
       hand?.classList.toggle('champion', winner)
       const tag =
@@ -265,22 +324,23 @@ function render() {
         (winner ? '胜' : active ? (self ? '轮到你了' : '思考中') : !over && !self && p.seen ? '已看牌' : '')
       const status =
         !over && last?.seat === i && last.amount && !p.out ? labels[last.kind] + ' ' + last.amount : tag
-      const offset = 'left:' + (cardX - x) / 16 + 'cqw;top:' + (cardY - y) / 9.4 + 'cqh'
+      const offset = scene ? '' : 'left:' + (cardX - x) / 16 + 'cqw;top:' + (cardY - y) / 9.4 + 'cqh'
       return (
         '<div class="seat ' +
         (self ? 'self ' : '') +
-        (x < 800 ? 'west ' : '') +
+        (x < (scene ? 0 : 800) ? 'west ' : '') +
+        (scene && layout[i].near ? 'near ' : '') +
         (active ? 'active ' : '') +
         (winner ? 'winner ' : '') +
         (p.out ? 'out' : '') +
         '" style="' +
-        pos(x, y) +
+        (scene ? '' : pos(x, y)) +
         '">' +
         (!scene ? '<div class="sprite" style="--id:' + p.id + '"></div>' : '') +
         '<div class="plate">' +
         (i === g.dealer ? '<div class="dealer">庄</div>' : '') +
         (online
-          ? `<div class="name" data-speaker="${p.playerId}" title="${label(p)}"><span>${p.name}</span>（${names[p.id]}）${!p.bot && !p.online && !g.waiting && !over ? '<em>离线</em>' : ''}`
+          ? `<div class="name" title="${label(p)}"><span>${p.name}</span>（${names[p.id]}）${!p.bot && !p.online && !g.waiting && !over ? '<em>离线</em>' : ''}`
           : '<div class="name">' + seated(i)) +
         (self ? ' <em>我</em>' : '') +
         '</div><div class="bank">' +
@@ -294,15 +354,26 @@ function render() {
       )
     })
     .join('')
+  if (scene) {
+    const { turn, winners, pot } = g
+    const players = g.players.map(({ id, out }) => ({ id, out }))
+    scene.show(
+      { turn, winners, pot, players, hands },
+      layout,
+      prefs.motion && !fast && !vertical.matches,
+      events,
+    )
+  }
   $('#announce').textContent = last ? describe(last) + (mine ? '，轮到你了' : '') : ''
   $('#history').disabled = !!g.waiting
   $('#auto').setAttribute('aria-checked', String(auto))
   $('#auto').disabled = !!g.waiting || over || !hero || !!hero.out
   if (online && (g.waiting || over || !hero || hero.out)) {
-    $('#actions').innerHTML =
+    setActions(
       g.waiting || over
         ? intermission(online.state)
-        : '<div class="summary">' + (hero ? '你已' + hero.out : '旁观中 · 下一局有空位时入座') + '</div>'
+        : '<div class="summary">' + (hero ? '你已' + hero.out : '旁观中 · 下一局有空位时入座') + '</div>',
+    )
     return
   }
   const btn = (key, title, enabled = true, desc = '', glyph = key) =>
@@ -322,40 +393,43 @@ function render() {
     const { bonus } = last
     const paid = bonus && hero.out ? ' · 你付 ' + bonus.payments[0] : ''
     const extra = bonus ? `<small>闷牌${bonus.type} +${num(bonus.total)}${paid}</small>` : ''
-    $('#actions').innerHTML =
-      '<div class="summary">' + winText(last) + extra + '</div>' + btn('next', '下一局')
+    setActions('<div class="summary">' + winText(last) + extra + '</div>' + btn('next', '下一局'))
   } else if (hero.out) {
-    $('#actions').innerHTML =
+    setActions(
       '<div class="summary">你已' +
-      (hero.out === '弃牌' ? '弃牌' : '出局') +
-      '</div>' +
-      btn('skip', fast ? '结算中' : '快速结束', !fast, '', 'next')
+        (hero.out === '弃牌' ? '弃牌' : '出局') +
+        '</div>' +
+        btn('skip', fast ? '结算中' : '快速结束', !fast, '', 'next'),
+    )
   } else {
-    const call = price(g, me),
-      raise = mine && options.raises.length === 1 ? options.raises[0] : null,
+    const all = fullyShown(hands[me]),
+      looking = online?.looking,
+      call = looking ? g.stake : price(g, me),
+      raise = mine && !looking && options.raises.length === 1 ? options.raises[0] : null,
       capped = g.stake === STAKES.at(-1)
-    $('#actions').innerHTML =
+    const buttons =
       btn('fold', '弃牌', mine) +
-      btn('look', hero.seen ? '已看牌' : '看牌', mine && !hero.seen, hero.seen ? '已看牌' : '免费查看手牌') +
-      btn('call', '跟注 <b>' + call + '</b>', mine && options.call, '跟注 ' + call) +
+      btn('look', all ? '已看牌' : '全部看牌', !all, all ? '已看牌' : '免费翻开剩余手牌') +
+      btn('call', '跟注 <b>' + call + '</b>', mine && hero.bank >= call, '跟注 ' + call) +
       btn(
         'raise',
         capped ? '已封顶' : raise ? '加注 <b>' + raise + '</b>' : '加注',
-        mine && options.raises.length,
+        mine && !looking && options.raises.length,
         raise ? '加至 ' + raise : '',
       ) +
       btn(
         'duel',
         g.round === 1 ? '比牌' : '比牌 <b>' + call + '</b>',
-        mine && options.duel,
+        mine && !looking && options.duel,
         g.round === 1 ? '第二轮起可比牌' : '比牌费用 ' + call,
       )
+    setActions(buttons)
   }
   if (mine && !options.call) say(online ? '余额不足，请在时限内借款或弃牌' : '剩余积分不足以跟注，请弃牌')
 }
 function schedule() {
   clearTimeout(timer)
-  if (!g || dialog.open || g.winners.length) return
+  if (!g || vertical.matches || dialog.open || g.winners.length) return
   if (online) {
     if (auto && myTurn())
       timer = setTimeout(() => {
@@ -371,25 +445,39 @@ function schedule() {
     } else take(...bot(g))
   }, delay)
 }
+// Peeking is independent of whose turn it is. Leave any bot or auto-call timer running.
+function peek(index) {
+  const hero = g.players[mySeat()]
+  if (vertical.matches || g.waiting || g.winners.length || !hero || hero.out) return
+  closePop()
+  if (online) {
+    online.submit('act', { kind: 'look', value: index })
+    if (online.looking) render()
+    return
+  }
+  const first = g.log.length
+  if (!look(g, 0, index)) return
+  play('look')
+  render(g.log.slice(first))
+}
 function take(kind, value) {
+  if (vertical.matches) return
   if (online) {
     closePop()
     if (myTurn()) online.submit('act', { kind, value })
     return
   }
-  const from = g.turn
+  const from = g.turn,
+    first = g.log.length
   if (!act(g, kind, value)) return
   if (from === 0 && kind === 'duel') revealedOpponents.add(value)
   closePop()
   if (!fast) play(kind)
-  const msg = g.log[g.log.length - (g.winners.length ? 2 : 1)]
-  if (msg.amount && prefs.motion && !fast) {
-    if (scene) scene.toss(from)
-    else tossCoin(from)
-  }
+  const msg = g.log[first]
+  if (!scene && msg.amount && prefs.motion && !fast) tossCoin(from)
   if (kind === 'duel' && !fast) say(describe(msg))
   if (g.winners.length) play(g.winners.includes(0) ? 'win' : 'end')
-  render()
+  render(g.log.slice(first))
   schedule()
 }
 function tossCoin(from) {
@@ -405,12 +493,25 @@ function tossCoin(from) {
   }).onfinish = () => flying.remove()
 }
 function closePop() {
+  if (online) $('[data-cmd="interaction"]').setAttribute('aria-expanded', 'false')
   pop.hidden = true
   pop.innerHTML = ''
 }
 function chooseAction(kind) {
   if (!pop.hidden && pop.dataset.kind === kind) {
     closePop()
+    return
+  }
+  if (kind === 'interaction') {
+    pop.dataset.kind = kind
+    pop.hidden = false
+    $('[data-cmd="interaction"]').setAttribute('aria-expanded', 'true')
+    pop.innerHTML =
+      '<div class="choice-line">选择音频，全桌播放' +
+      tool('cancel', '取消', 'close') +
+      '</div><div class="choices">' +
+      clips.map((clip) => '<button data-clip="' + clip + '">' + clip + '</button>').join('') +
+      '</div>'
     return
   }
   if (auto) {
@@ -443,7 +544,7 @@ function chooseAction(kind) {
 const rules =
   '<ol class="rules">' +
   '<li>每人初始 10,000 分，每局先下 10 分底注，发 3 张牌。从庄家下家起顺时针行动。积分仅用于这张牌桌。</li>' +
-  '<li>轮到你时可免费看自己的手牌，看完仍可行动。底注不算闷牌。开局看牌后可跟 10 分，也可加至 20 或 40 分。</li>' +
+  '<li>出局前随时可点自己的暗牌逐张翻开，或点「全部看牌」。看牌免费，不占行动机会。翻开第一张起按明注计费，三张全开才显示牌型。底注不算闷牌。</li>' +
   '<li>有人闷 10 分，明注就至少为 20 分。明注 20 分时仍可闷 10 分。有人闷 20 分或明牌加至 40 分后，闷注 20 分、明注 40 分封顶。即使后来所有人都看牌，本局也不降价。</li>' +
   '<li>第 2 轮起可选一名对手比牌。只有发起人支付自己的跟注额，闷牌也能直接比。牌小的一方出局，同点时发起人输。</li>' +
   '<li>不限轮数，其他人都弃牌或比牌出局后，最后一人赢得全部底池。积分不够跟注时须弃牌，下局不足底注时补至 10,000 分。</li>' +
@@ -494,7 +595,7 @@ function modal(type) {
           .replace('每人初始 10,000 分', '初始积分由房主设置')
           .replace(
             '积分不够跟注时须弃牌，下局不足底注时补至 10,000 分。',
-            '行动限时 30 秒。余额不足可借款，超时自动弃牌。上局赢家下局坐庄。',
+            '行动限时 30 秒。余额不足可借款，超时自动弃牌。上局赢家下局坐庄。轮到你时可点「互动」选择音频，全桌播放，不重置计时。',
           )
       : rules
   } else {
@@ -569,11 +670,13 @@ $('#pick').dataset.cmd = 'settings'
 $('#auto').dataset.cmd = 'auto'
 document.addEventListener('fullscreenchange', controls)
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closePop()
+  if (!vertical.matches && e.key === 'Escape') closePop()
 })
-document.addEventListener('pointerdown', () => {
-  if (prefs.sound) unlock()
-})
+// A touch or keyboard activation can unlock audio on click rather than pointerdown.
+for (const event of ['pointerdown', 'click'])
+  document.addEventListener(event, () => {
+    if (prefs.sound) unlock()
+  })
 document.addEventListener('click', (e) => {
   const button = e.target.closest('button'),
     cmd = button?.dataset.cmd
@@ -590,6 +693,11 @@ document.addEventListener('click', (e) => {
     return
   }
   if (cmd === 'online') location.search = ''
+  if (online && cmd === 'interaction' && myTurn()) return chooseAction(cmd)
+  if (online && button.dataset.clip && myTurn()) {
+    closePop()
+    return online.interact(button.dataset.clip)
+  }
   if (online && cmd === 'settings') return online.open('desk')
   if (!pop.hidden && button.hasAttribute('data-value') && myTurn()) {
     take(pop.dataset.kind, Number(button.dataset.value))
@@ -622,6 +730,7 @@ document.addEventListener('click', (e) => {
     prefs.sound = !prefs.sound
     save()
     if (prefs.sound) unlock()
+    else stopClip()
     play('look')
     controls()
   }
@@ -644,10 +753,16 @@ document.addEventListener('click', (e) => {
     schedule()
   }
   if (myTurn() && ['raise', 'duel'].includes(cmd)) chooseAction(cmd)
-  if (myTurn() && ['fold', 'look', 'call'].includes(cmd)) take(cmd)
+  if (cmd === 'look') peek()
+  if (myTurn() && ['fold', 'call'].includes(cmd)) take(cmd)
 })
 $('#hands').addEventListener('click', (e) => {
-  if (e.target.closest('.mine') && myTurn() && !g.players[mySeat()].seen) take('look')
+  const button = e.target.closest('[data-card]:enabled')
+  if (!button) return
+  const hand = button.closest('.hand')
+  if (!button.classList.contains('shown')) return peek(Number(button.dataset.card))
+  const i = Number(hand.id.slice(4))
+  say(seated(i) + '　' + hand.getAttribute('aria-label') + '　' + hand.querySelector('.type').textContent)
 })
 $('#sparks').innerHTML = Array.from(
   { length: 32 },
@@ -662,9 +777,20 @@ $('#sparks').innerHTML = Array.from(
     (9 + (i % 13)) +
     's"></i>',
 ).join('')
-if (!scene) $('#game').classList.add('fallback')
+$('#game').classList.add(scene ? 'depth' : 'fallback')
 if ($('meta[name="zjh-online"]') && !new URLSearchParams(location.search).has('solo')) {
-  scene?.show({ players: [], winners: [], turn: -1, pot: 0 }, [], prefs.motion)
+  scene?.show({ players: [], hands: [], winners: [], turn: -1, pot: 0 }, [], prefs.motion)
   online = createOnline({ update: syncTable, say, prefs, save })
   $('#net-dialog').addEventListener('close', schedule)
 } else deal(true)
+// A server update can open a native dialog while the phone is upright. Keep the
+// rotation notice above the newest modal without closing or redrawing its form.
+const modalObserver = new MutationObserver(() => {
+  if (!vertical.matches) return
+  rotate.close()
+  rotate.showModal()
+})
+for (const el of document.querySelectorAll('#game dialog'))
+  modalObserver.observe(el, { attributes: true, attributeFilter: ['open'] })
+if (vertical.matches) orientation()
+else scene?.fit()

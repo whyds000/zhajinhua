@@ -20,12 +20,12 @@ const cream = 0xffe6bd,
 const skin = new T.MeshPhongMaterial({ vertexColors: true, specular: 0x382017, shininess: 19 })
 const shiny = new T.MeshPhongMaterial({ vertexColors: true, specular: 0xffdf91, shininess: 35 })
 const glass = new T.MeshPhongMaterial({ vertexColors: true, specular: 0x876555, shininess: 60 })
-const sphere = new T.SphereGeometry(1, 24, 18)
-const smallSphere = new T.SphereGeometry(1, 14, 10)
+const spheres = [new T.SphereGeometry(1, 24, 18), new T.SphereGeometry(1, 14, 10)]
+const lightSpheres = [new T.SphereGeometry(1, 16, 12), new T.SphereGeometry(1, 10, 7)]
 const vec = ([x, y, z]) => new T.Vector3(x, y, z)
 
 // Each moving part is a single mesh per material. Bake the soft contact shadows into its vertices.
-function batch(group) {
+function batch(group, sphere) {
   const pieces = [...group.children]
   const occluders = pieces.filter((p) => p.scale.x < 1.05 && p.scale.x >= 0.145 && p.geometry === sphere)
   for (const mat of new Set(pieces.map((p) => p.material))) {
@@ -64,7 +64,8 @@ function batch(group) {
   }
 }
 
-export function animal(id) {
+export function animal(id, seated = false, lowDetail = false) {
+  const [sphere, smallSphere] = lowDetail ? lightSpheres : spheres
   const root = new T.Group(),
     body = new T.Group(),
     head = new T.Group(),
@@ -72,6 +73,7 @@ export function animal(id) {
   const fur = furs[id],
     robe = coats[id],
     both = (fn) => [-1, 1].forEach(fn)
+  const arms = []
   let part = body
   function piece(geometry, c, mat = skin) {
     const p = new T.Mesh(geometry, mat)
@@ -88,7 +90,7 @@ export function animal(id) {
   }
   function stroke(c, rad, points, mat = skin) {
     const path = new T.CatmullRomCurve3(points.map(vec))
-    return piece(new T.TubeGeometry(path, 18, rad, 9, false), c, mat)
+    return piece(new T.TubeGeometry(path, lowDetail ? 10 : 18, rad, lowDetail ? 6 : 9, false), c, mat)
   }
   function point(c, from, to, r1, r2 = 0.001, mat = skin) {
     const start = vec(from),
@@ -100,7 +102,7 @@ export function animal(id) {
     return p
   }
   function hoop(c, x, y, z, r, w) {
-    const p = piece(new T.TorusGeometry(r, w, 10, 32), c, shiny)
+    const p = piece(new T.TorusGeometry(r, w, lowDetail ? 6 : 10, lowDetail ? 20 : 32), c, shiny)
     p.position.set(x, y, z)
     return p
   }
@@ -148,7 +150,19 @@ export function animal(id) {
       ],
       shiny,
     )
-    ball(id === 9 ? gold : fur, s * 0.715, -1.064, 0.69, 0.251, 0.201, 0.25, s * 0.23)
+    if (seated) {
+      // Folded robe, bent knees and boots. The arm pivots at the existing shoulder.
+      ball(robe, s * 0.36, -1.51, 0.31, 0.37, 0.33, 0.74)
+      ball(trim, s * 0.38, -1.87, 0.84, 0.29, 0.54, 0.28)
+      ball(ink, s * 0.38, -2.32, 0.95, 0.29, 0.22, 0.44)
+      part = new T.Group()
+      part.position.set(s * 0.71, -0.94, 0.36)
+      ball(robe, 0, -0.03, 0.41, 0.28, 0.26, 0.59)
+      ball(gold, 0, -0.04, 0.84, 0.28, 0.25, 0.105, 0, shiny)
+      ball(id === 9 ? gold : fur, 0, -0.06, 1.04, 0.26, 0.21, 0.27)
+      arms.push(part)
+      part = body
+    } else ball(id === 9 ? gold : fur, s * 0.715, -1.064, 0.69, 0.251, 0.201, 0.25, s * 0.23)
     stroke(
       gold,
       0.035,
@@ -516,8 +530,8 @@ export function animal(id) {
     ball(0xffcd9a, s * x + 0.048, -0.064, z + 0.089, 0.024, 0.024, 0.016, 0, glass)
     part = head
   })
-  for (const group of [body, head, eyes]) batch(group)
+  for (const group of [body, head, eyes, ...arms]) batch(group, sphere)
   head.add(eyes)
-  root.add(body, head)
-  return { root, head, eyes }
+  root.add(body, head, ...arms)
+  return { root, head, eyes, arms }
 }

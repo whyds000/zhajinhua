@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   start,
   act,
+  look,
+  viewedHand,
   live,
   legal,
   price,
@@ -36,6 +38,75 @@ test('牌型顺序、A23、同点平局、对子踢脚', () => {
   assert.ok(compare([3, 16, 38], [3, 16, 37]) > 0)
   assert.ok(compare([10, 24, 38], [9, 23, 37]) > 0)
 })
+test('逐张查看独立于回合，兼容整手旧档，弃牌或结算后不可再翻', () => {
+  const g = start(3)
+  const p = g.players[1]
+  p.hand = [4, 0, 18]
+  for (const i of [null, -1, 3, 1.5, '0']) assert.equal(look(g, 1, i), false)
+  assert.equal(look(g, -1, 0), false)
+  assert.ok(look(g, 1, 1))
+  assert.deepEqual(viewedHand(p), [null, 0, null])
+  assert.equal(look(g, 1, 1), false)
+  assert.ok(look(g, 1, 0))
+  assert.deepEqual(viewedHand(p), [4, 0, null])
+  assert.deepEqual([g.turn, g.round, g.pending, g.pot, g.stake, p.bank], [0, 1, 3, 30, 10, 9990])
+  assert.deepEqual(g.log.slice(1), [{ kind: 'look', seat: 1, round: 1 }])
+  assert.ok(act(g, 'fold'))
+  assert.ok(legal(g).look)
+  assert.ok(act(g, 'fold'))
+  assert.equal(look(g, 1), false)
+  assert.equal(look(g, 2, 1), false)
+  const next = start(3, 4, g)
+  assert.ok(next.players.every((p) => !p.seen && viewedHand(p) === null))
+  const old = next.players[1]
+  delete old.seenMask
+  assert.equal(viewedHand(old), null)
+  old.seen = true
+  assert.deepEqual(viewedHand(old), old.hand)
+  assert.equal(look(next, 1, 2), false)
+})
+
+test('0～3 张在各档明注下的跟注、加注、比牌和余额边界', () => {
+  for (const [stake, blind, blindRaises, seenRaises] of [
+    [10, 10, [20], [20, 40]],
+    [20, 10, [20], [40]],
+    [40, 20, [], []],
+  ]) {
+    for (let count = 0; count <= 3; count++) {
+      const g = start(3)
+      g.round = 2
+      g.stake = stake
+      for (const i of [1, 0, 2].slice(0, count)) assert.ok(look(g, 0, i))
+      const cost = count ? stake : blind
+      assert.equal(price(g), cost)
+      assert.deepEqual(legal(g).raises, count ? seenRaises : blindRaises)
+      assert.equal(legal(g).look, count < 3)
+      const duel = structuredClone(g)
+      assert.ok(act(duel, 'duel', 1))
+      assert.equal(duel.pot, 30 + cost)
+      g.players[0].bank = cost - 1
+      assert.equal(legal(g).call, false)
+      assert.equal(legal(g).duel, false)
+      g.players[0].bank = cost
+      assert.ok(act(g, 'call'))
+      assert.equal(g.players[0].bank, 0)
+      assert.equal(g.players[0].hasBetBlind, !count)
+    }
+  }
+})
+
+test('先闷跟再看一张保留加付，先看一张再跟不算闷注', () => {
+  for (const blind of [true, false]) {
+    const g = start(2)
+    g.players[0].hand = [0, 13, 26]
+    if (!blind) look(g, 0, 1)
+    act(g, 'call')
+    if (blind) look(g, 0, 1)
+    act(g, 'fold')
+    assert.equal(!!g.log.at(-1).bonus, blind)
+  }
+})
+
 test('底注和看牌不涨价，全桌明牌可一直跟 10，第二轮只花 10 比牌', () => {
   const g = start(3)
   for (const p of g.players) {

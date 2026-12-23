@@ -2,8 +2,9 @@ import './online.css'
 import { icon } from './icons.js'
 import { names, label, rateLabel, SYSTEM } from './identity.js'
 import { connectTable } from './network.js'
-import { createVoice } from './voice.js'
 import { ANTE } from './game.js'
+import { clips } from './interactions.js'
+import { playClip, stopClip } from './sound.js'
 
 const $ = (selector) => document.querySelector(selector)
 const num = (n) => n.toLocaleString('en-US')
@@ -114,14 +115,13 @@ export function createOnline({ update, say, prefs, save }) {
       <button data-net="desk" id="desk-link">牌桌</button>
       <button data-net="funds" id="funds-link">资金<span></span></button>
       <button data-net="report">战绩</button>
-    </div>
-    <div id="voice-bar" hidden>
-      <button id="microphone" aria-label="麦克风"></button><button data-net="voice" id="voice-link"></button>
+      <button data-cmd="interaction" aria-controls="popover" aria-expanded="false" hidden disabled>互动</button>
     </div>
     <button data-net="desk" id="table-state" hidden></button>
     <dialog id="net-dialog"></dialog>`,
   )
   const modal = $('#net-dialog')
+  const interaction = $('#net-bar [data-cmd="interaction"]')
   let s,
     hello,
     tab,
@@ -147,16 +147,6 @@ export function createOnline({ update, say, prefs, save }) {
       if ($('#net-warn')) $('#net-warn').textContent = ''
     }, 4400)
   }
-  function voiceStatus() {
-    const mic = $('#microphone')
-    mic.disabled = !voice.available()
-    mic.innerHTML = icon(voice.enabled ? 'mic' : 'micOff')
-    mic.classList.toggle('open', voice.enabled)
-    mic.title = voice.mode === 'hold' ? '按住 T 或此图标说话' : '点击切换麦克风'
-    $('#voice-link').textContent = (voice.mode === 'hold' ? '按住说话' : '自由麦') + ' · ' + voice.status
-    if (tab === 'voice' && modal.open) draw(true)
-  }
-  const voice = createVoice($('#microphone'), (msg) => network.send(msg), voiceStatus, warn)
   const network = connectTable({ receive, status })
   const submit = (type, data, done) => {
     if (disconnected) return warn('连接恢复后可操作')
@@ -164,9 +154,9 @@ export function createOnline({ update, say, prefs, save }) {
   }
   function status(message, terminal) {
     disconnected = true
+    interaction.disabled = true
+    stopClip()
     stopped = terminal
-    voice.sync()
-    voiceStatus()
     if (!s || terminal) {
       hello = null
       open('join')
@@ -177,7 +167,12 @@ export function createOnline({ update, say, prefs, save }) {
     }
   }
   function receive(msg) {
-    if (msg.type === 'voice') return voice.signal(msg)
+    if (msg.type === 'interaction') {
+      if (s?.handId !== msg.handId || !clips.includes(msg.clip)) return
+      say(label(s.game.players[msg.seat]) + ' · ' + msg.clip)
+      if (prefs.sound) playClip(msg.clip).catch(() => say('互动音频播放失败'))
+      return
+    }
     if (msg.type === 'error') {
       if (msg.taken && hello && tab === 'join') {
         hello.taken = msg.taken
@@ -198,11 +193,17 @@ export function createOnline({ update, say, prefs, save }) {
     }
     if (msg.type !== 'state') return
     const previous = s
+    const resuming = disconnected
     s = msg
     disconnected = false
+    if (previous?.handId !== s.handId) stopClip()
+    const hero = s.game?.players[s.game.seat]
+    interaction.hidden = s.phase !== 'playing' || !hero || !!hero.out
+    interaction.disabled = interaction.hidden || s.game.turn !== s.game.seat
+    interaction.title = interaction.disabled ? '轮到你时可互动' : '选择音频，全桌播放'
     offset = s.now - Date.now()
     if (tab === 'join') close()
-    for (const el of ['#net-bar', '#voice-bar', '#table-state']) $(el).hidden = false
+    for (const el of ['#net-bar', '#table-state']) $(el).hidden = false
     const latest = s.notices.at(-1)
     if (previous && latest && latest.id !== lastNotice) warn(latest.text)
     lastNotice = latest?.id
@@ -212,10 +213,7 @@ export function createOnline({ update, say, prefs, save }) {
       const r = requests.at(-1)
       warn(who(r.from) + ' 想借 ' + num(r.amount) + ' 分，请在资金中答复')
     }
-    voice.configure(s.iceServers ?? [])
-    voice.sync(s)
-    voiceStatus()
-    update(s, previous)
+    update(s, previous, resuming)
     clock()
     if (s.phase === 'finished' && previous?.phase !== 'finished') open('report')
     else if (previous?.phase === 'finished' && s.phase !== 'finished' && tab === 'report') close()
@@ -246,10 +244,14 @@ export function createOnline({ update, say, prefs, save }) {
             ? '本场已结束'
             : '等待开场'
     const status = $('#table-state')
-    status.textContent = disconnected
-      ? '断线重连中…'
-      : message + time + ' ｜ 单牌 ' + (s.rate === null ? '自然 74.4%' : s.rate + '%')
-    status.title = status.textContent
+    const suffix = time + ' ｜ 单牌 ' + (s.rate === null ? '自然 74.4%' : s.rate + '%')
+    const title = disconnected ? '断线重连中…' : message + suffix
+    if (status.title !== title) {
+      status.title = title
+      const actor = document.createElement('span')
+      actor.textContent = disconnected ? title : message
+      status.replaceChildren(actor, disconnected ? '' : suffix)
+    }
     if ($('#net-clock')) $('#net-clock').textContent = disconnected ? '断线重连中…' : message + time
     const r = s.requests.find((r) => r.from === s.me)
     if (r && $('#loan-time'))
@@ -367,33 +369,6 @@ export function createOnline({ update, say, prefs, save }) {
       )
     )
   }
-  function voicePanel() {
-    return (
-      panel(
-        '公共频道 · ' + voice.status,
-        setting(
-          button('free', '自由麦', 'net-btn ' + (voice.mode === 'free' ? 'selected' : '')),
-          button('hold', '按住说话', 'net-btn ' + (voice.mode === 'hold' ? 'selected' : '')),
-        ) +
-          `<p>${voice.mode === 'hold' ? '按住键盘 T 或牌桌上的麦克风图标说话，松开即停。' : '点击牌桌上的麦克风图标开启或关闭麦克风。'}旁观者不加入语音。</p>` +
-          setting(
-            '<span>语音播放</span>',
-            button('mute-all', voice.silent ? '开启播放' : '关闭播放', 'net-btn'),
-          ),
-      ) +
-      panel(
-        '在座真人',
-        s.seats
-          .map((id) =>
-            setting(
-              `<span data-speaker="${id}">${who(id)}</span>`,
-              id === s.me ? '我' : button('mute', voice.muted.has(id) ? '取消静音' : '静音', 'net-btn', id),
-            ),
-          )
-          .join(''),
-      )
-    )
-  }
   function open(page) {
     if (page === 'funds' && s.phase === 'finished') page = 'report'
     tab = page
@@ -416,7 +391,6 @@ export function createOnline({ update, say, prefs, save }) {
       profile: '用户名与生肖',
       funds: '全桌资金',
       report: '战绩与借贷',
-      voice: '公共语音',
     }
     const joining = tab === 'join'
     const old = preserve ? [...modal.querySelectorAll('input, select')].map((el) => [el.id, el.value]) : []
@@ -437,7 +411,6 @@ export function createOnline({ update, say, prefs, save }) {
     if (tab === 'funds') body = funds()
     if (tab === 'report')
       body = selectedReport ? detail(selectedReport, s.phase === 'finished') : '<p>正在读取记录…</p>'
-    if (tab === 'voice') body = voicePanel()
     if (tab === 'profile')
       body = profile(
         mine().name,
@@ -481,7 +454,7 @@ export function createOnline({ update, say, prefs, save }) {
     if (!b || b.disabled) return
     const { net: action, id } = b.dataset
     const value = (key) => $('#' + key).valueAsNumber
-    if (['desk', 'profile', 'funds', 'report', 'voice'].includes(action)) return open(action)
+    if (['desk', 'profile', 'funds', 'report'].includes(action)) return open(action)
     switch (action) {
       case 'close':
         return close()
@@ -537,12 +510,6 @@ export function createOnline({ update, say, prefs, save }) {
         return submit('cancel', {}, close)
       case 'repay':
         return submit('repay', { to: $('#creditor').value, amount: value('repay-amount') }, close)
-      case 'free':
-      case 'hold':
-        return voice.setMode(action)
-      case 'mute-all':
-      case 'mute':
-        return voice.toggle(id)
       case 'motion':
         prefs.motion = !prefs.motion
         save()
@@ -555,6 +522,13 @@ export function createOnline({ update, say, prefs, save }) {
   return {
     open,
     submit,
+    interact(clip) {
+      if (disconnected || interaction.disabled || !clips.includes(clip)) return
+      network.send({ type: 'interaction', handId: s.handId, round: s.game.round, clip })
+    },
+    get looking() {
+      return network.looking
+    },
     get state() {
       return s
     },

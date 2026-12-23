@@ -1,5 +1,15 @@
 import { randomInt } from 'node:crypto'
-import { act, bot, leaveHand, startHand, validSingleRate, ANTE, INITIAL } from '../src/game.js'
+import {
+  act,
+  bot,
+  leaveHand,
+  look,
+  viewedHand,
+  startHand,
+  validSingleRate,
+  ANTE,
+  INITIAL,
+} from '../src/game.js'
 import { names, label, rateLabel, SYSTEM } from '../src/identity.js'
 
 const TURN = 30000,
@@ -426,6 +436,12 @@ export function command(s, id, data, now, rng = random) {
       deal(s, now, rng)
       break
     case 'act':
+      if (data.kind === 'look') {
+        check(playing(s) && !s.retired.includes(id), '当前不能看牌')
+        const seat = s.game.players.findIndex((p) => p.playerId === id)
+        check(look(s.game, seat, data.value), '当前不能查看这张牌')
+        break
+      }
       check(current(s)?.playerId === id && !s.retired.includes(id), '还没轮到你')
       move(s, data.kind, data.value, now)
       break
@@ -482,11 +498,12 @@ function visibleGame(s, id) {
   if (!g) return null
   const seat = s.retired.includes(id) ? -1 : g.players.findIndex((p) => p.playerId === id)
   const revealed = new Set(g.log.filter((e) => e.kind === 'duel' && e.seat === seat).map((e) => e.other))
-  const players = g.players.map(({ hand, ...p }, i) => {
-    const visible = g.winners.length || (i === seat && p.seen) || revealed.has(i)
+  const players = g.players.map((player, i) => {
+    const { hand, seenMask, ...p } = player
+    const visible = g.winners.length || revealed.has(i)
     return {
       ...p,
-      hand: visible ? hand : null,
+      hand: visible ? hand : i === seat ? viewedHand(player) : null,
       online: online(s, p.playerId) && !s.retired.includes(p.playerId),
     }
   })

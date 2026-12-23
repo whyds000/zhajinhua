@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws'
-import { randomUUID } from 'node:crypto'
 import { database } from './database.js'
+import { clips } from '../src/interactions.js'
 import {
   RuleError,
   join,
@@ -9,39 +9,38 @@ import {
   recover,
   tick,
   view,
-  seated,
   report,
   nextDeadline,
 } from './table.js'
 
 const cookie = (req) => req.headers.cookie?.match(/(?:^|;\s*)zjh=([a-f0-9]{64})(?:;|$)/)?.[1]
-const sameOrigin = (req) =>
-  ['https://', 'http://'].some((prefix) => req.headers.origin === prefix + req.headers.host)
 const send = (ws, msg) => {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))
 }
 
-export function attachTable(http, { path = '.data/table.sqlite', iceServers = [] } = {}) {
+export function attachTable(http, { path = '.data/table.sqlite' } = {}) {
   const db = database(path)
   let state = db.load(),
+    actionVersion = state.version,
     timer,
     closing = false
   const sockets = new Map()
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32768 })
-  function commit(edit, id, op) {
+  function commit(edit, id, op, looking = false) {
     const draft = structuredClone(state)
     const archive = edit(draft)
-    draft.version++
+    const privateLook = looking && draft.game.log.length === state.game.log.length
+    draft.revision = (state.revision ?? state.version) + 1
+    if (!privateLook) draft.version++
     db.save(draft, id, op, archive)
     state = draft
+    // Only another seat's look may be crossed by an already-sent turn action.
+    if (!looking || (!privateLook && state.game.players[state.game.turn].playerId === id))
+      actionVersion = state.version
     schedule()
+    return privateLook
   }
-  function snapshot(id) {
-    const data = view(state, id, Date.now())
-    data.voiceIds = Object.fromEntries(data.seats.map((k) => [k, sockets.get(k)?.voiceId]))
-    if (data.seats.includes(id)) data.iceServers = iceServers
-    return data
-  }
+  const snapshot = (id) => view(state, id, Date.now())
   function broadcast() {
     for (const [id, ws] of sockets) send(ws, snapshot(id))
   }
@@ -83,11 +82,10 @@ export function attachTable(http, { path = '.data/table.sqlite', iceServers = []
   http.on('upgrade', (req, socket, head) => {
     if (req.url !== '/table') return
     const id = db.identify(cookie(req))
-    if (!id || !sameOrigin(req)) return socket.destroy()
+    if (!id) return socket.destroy()
     wss.handleUpgrade(req, socket, head, (ws) => connect(ws, id))
   })
   function connect(ws, id) {
-    ws.voiceId = randomUUID()
     ws.alive = true
     ws.on('pong', () => {
       ws.alive = true
@@ -119,15 +117,18 @@ export function attachTable(http, { path = '.data/table.sqlite', iceServers = []
           return broadcast()
         }
         if (sockets.get(id) !== ws) return
-        if (data.type === 'voice') {
-          const members = seated(state)
+        if (data.type === 'interaction') {
+          const g = state.game
           if (
-            id !== data.to &&
-            members.includes(id) &&
-            members.includes(data.to) &&
-            sockets.get(data.to)?.voiceId === data.target
+            state.phase !== 'playing' ||
+            data.handId !== state.handId ||
+            data.round !== g.round ||
+            g.players[g.turn].playerId !== id ||
+            !clips.includes(data.clip)
           )
-            send(sockets.get(data.to), { type: 'voice', from: id, source: ws.voiceId, signal: data.signal })
+            throw new RuleError('仅限本人行动时发送桌面互动')
+          const event = { type: 'interaction', handId: state.handId, seat: g.turn, clip: data.clip }
+          for (const peer of sockets.values()) send(peer, event)
           return
         }
         if (data.type === 'report') {
@@ -142,10 +143,18 @@ export function attachTable(http, { path = '.data/table.sqlite', iceServers = []
           send(ws, { type: 'ok', op: data.op })
           return send(ws, snapshot(id))
         }
-        if (data.version !== state.version || data.handId !== state.handId)
+        const looking = data.type === 'act' && data.kind === 'look'
+        const minimum = looking ? 0 : data.type === 'act' ? actionVersion : state.version
+        if (
+          data.handId !== state.handId ||
+          !Number.isSafeInteger(data.version) ||
+          data.version < minimum ||
+          data.version > state.version
+        )
           throw new RuleError('牌桌有更新，请确认后重试')
-        commit((s) => command(s, id, data, now), id, data.op)
+        const privateLook = commit((s) => command(s, id, data, now), id, data.op, looking)
         send(ws, { type: 'ok', op: data.op })
+        if (privateLook) return send(ws, snapshot(id))
         if (data.type === 'leave') {
           sockets.delete(id)
           ws.close(4002, 'left')
@@ -165,15 +174,17 @@ export function attachTable(http, { path = '.data/table.sqlite', iceServers = []
   }
   return {
     guest(req, res) {
-      if (req.method !== 'POST' || !sameOrigin(req)) {
-        res.writeHead(403).end()
+      if (req.method !== 'POST') {
+        res.writeHead(405, { Allow: 'POST' }).end()
         return
       }
       if (!db.identify(cookie(req))) {
-        const secure = req.headers.origin.startsWith('https://') ? '; Secure' : ''
+        const https =
+          req.headers.origin?.startsWith('https://') || req.headers['x-forwarded-proto']?.split(',')[0] === 'https'
+        const token = db.register()
         res.setHeader(
           'Set-Cookie',
-          'zjh=' + db.register() + '; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict' + secure,
+          'zjh=' + token + '; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict' + (https ? '; Secure' : ''),
         )
       }
       res.writeHead(204, { 'Cache-Control': 'no-store' }).end()

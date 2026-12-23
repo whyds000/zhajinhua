@@ -97,6 +97,7 @@ export function startHand(roster, dealer, number, rng = Math.random, singleRate 
     bet: ANTE,
     hand: hands[i],
     seen: false,
+    seenMask: 0,
     hasBetBlind: false,
     out: '',
   }))
@@ -114,6 +115,28 @@ export function startHand(roster, dealer, number, rng = Math.random, singleRate 
   }
 }
 export const live = (g) => g.players.flatMap((p, i) => (p.out ? [] : [i]))
+const ALL_CARDS = 0b111
+export const fullyShown = (hand) => hand?.length === 3 && hand.every(Number.isInteger)
+// Older saved hands only have the all-or-nothing seen flag.
+const maskOf = (p) => p.seenMask ?? (p.seen ? ALL_CARDS : 0)
+export function viewedHand(p) {
+  const mask = maskOf(p)
+  if (!mask) return null
+  return p.hand.map((card, i) => (mask & (1 << i) ? card : null))
+}
+export function look(g, seat, index) {
+  const p = g.players[seat]
+  if (!Number.isInteger(seat) || !p || p.out || g.waiting || g.winners.length) return false
+  if (index !== undefined && (!Number.isInteger(index) || index < 0 || index > 2)) return false
+  const before = maskOf(p)
+  const after = index === undefined ? ALL_CARDS : before | (1 << index)
+  if (before === after) return false
+  p.seenMask = after
+  p.seen = after !== 0
+  // Only the change from blind to seen is public.
+  if (!before) g.log.push({ kind: 'look', seat, round: g.round })
+  return true
+}
 // The table tracks the seen price. Both prices start at 10 until someone bets blind or raises.
 export const blindPrice = (g) => Math.max(ANTE, g.stake / 2)
 export const price = (g, i = g.turn) => (g.players[i].seen ? g.stake : blindPrice(g))
@@ -124,7 +147,7 @@ export function legal(g) {
     canCall = p.bank >= cost,
     limit = Math.min(p.bank, p.seen ? STAKES.at(-1) : STAKES.at(-1) / 2)
   return {
-    look: !p.seen,
+    look: maskOf(p) !== ALL_CARDS || (p.hand != null && !fullyShown(p.hand)),
     fold: true,
     call: canCall,
     duel: g.round >= 2 && canCall,
@@ -172,16 +195,12 @@ export function leaveHand(g, seat) {
 }
 // The pending count tracks the seats still due to act in this circuit of the table.
 export function act(g, kind, value) {
+  if (kind === 'look') return look(g, g.turn, value)
   const i = g.turn,
     p = g.players[i],
     actions = legal(g)
   if (!p || g.winners.length || p.out) return false
   const event = { kind, seat: i, round: g.round }
-  if (kind === 'look' && actions.look) {
-    p.seen = true
-    g.log.push(event)
-    return true
-  }
   if (kind === 'fold') p.out = '弃牌'
   else if ((kind === 'call' && actions.call) || (kind === 'raise' && actions.raises.includes(value))) {
     event.amount = kind === 'call' ? price(g) : value

@@ -36,7 +36,7 @@ button {
 button:hover:enabled {
   filter: brightness(1.19);
 }
-button:active:enabled {
+button:active:enabled:where(:not([data-card], .hotspot)) {
   transform: translateY(2px);
 }
 button:disabled {
@@ -494,7 +494,7 @@ nav button:hover {
 .back {
   background: url(/back.svg) center/100% 100% no-repeat;
 }
-.revealed .flip {
+.shown .flip {
   transform: rotateY(180deg);
 }
 .face {
@@ -533,12 +533,13 @@ nav button:hover {
 .hand.mine {
   width: 14.7cqw;
   height: 8.53cqw;
-  pointer-events: auto;
-  cursor: pointer;
   font-size: 1.5cqw;
 }
-.hand.mine.revealed {
-  cursor: default;
+[data-card]:enabled {
+  pointer-events: auto;
+}
+[data-card].shown {
+  cursor: zoom-in;
 }
 .mine .slot {
   width: 42%;
@@ -1021,163 +1022,27 @@ dialog input[type='range'] {
   animation: none !important;
   transition: none !important;
 }
-@media (max-aspect-ratio: 1/1) {
-  .table-area {
-    width: min(100%, 55.75dvh);
-    height: min(74.3%, 155vw);
-    top: 8%;
-    bottom: 16.5%;
-  }
-  header {
-    padding: 2dvh 4vw;
-  }
-  .brand {
-    font-size: min(3.2vw, 1.9dvh);
-  }
-  h1 {
-    font-size: 3em;
-  }
-  #round {
-    font-size: 0.95em;
-  }
-  nav {
-    font-size: min(3.47vw, 1.95dvh);
-    gap: 0.6em;
-  }
-  nav button {
-    width: 2.55em;
-    height: 2.55em;
-  }
-  .seat {
-    font-size: 2.58cqw;
-  }
-  .plate,
-  .self .plate {
-    top: 5.84cqw;
-    display: grid;
-    justify-items: center;
-    gap: 0;
-    border-radius: 0.75em;
-    min-width: 5.36em;
-    padding: 0.23em 0.39em;
-  }
-  .self .plate {
-    top: 6.3cqw;
-    font-size: 1.09em;
-  }
-  .seat:not(.self) .tag {
-    translate: 0 1.8cqw;
-    font-size: 0.88em;
-  }
-  .west:not(.self) .dealer {
-    right: -0.09em;
-  }
-  .seat .tag {
-    padding: 0.1em 0.36em;
-  }
-  .hand {
-    font-size: 1.59cqw;
-    width: 9.5cqw;
-    height: 5.73cqw;
-  }
-  .hand.mine {
-    width: 21cqw;
-    height: 12.1cqw;
-    font-size: 2.7cqw;
-  }
-  .hand.mine .face strong {
-    font-size: 2em;
-  }
-  .dealer {
-    font-size: 0.92em;
-    left: -0.09em;
-    top: -1.5em;
-  }
-  #pick {
-    width: 15cqw;
-    height: 20cqw;
-  }
-  .pot-label {
-    font-size: 3.2cqw;
-  }
-  .pot-label::before,
-  .pot-label::after {
-    width: 5cqw;
-  }
-  #pot b {
-    font-size: 7.16cqw;
-  }
-  .pot-info {
-    font-size: 2.59cqw;
-    gap: 0.3em;
-    padding: 0.32em 0.2em;
-  }
-  .pot-info i {
-    margin: 0 0.08em;
-  }
-  #pot {
-    top: 45.55%;
-  }
-  #toast {
-    font-size: 2.65cqw;
-    top: 31.5%;
-  }
-  footer {
-    padding: 0 6% max(1.6dvh, env(safe-area-inset-bottom));
-    align-items: flex-end;
-    min-height: 14.8%;
-    font-size: min(3.5vw, 2.1dvh);
-  }
-  #actions {
-    top: 0;
-    gap: 1.1vw;
-    font-size: min(4.12vw, 2.7dvh);
-  }
-  .action {
-    min-width: 4.17em;
-    height: 2.68em;
-    gap: 0.18em;
-  }
-  .action.call {
-    min-width: 4.82em;
-  }
-  .action::before,
-  .action.call svg,
-  .action.raise svg,
-  .action.duel svg {
+@media (pointer: coarse) {
+  #sparks,
+  .fallback .slot:not(.shown) .face,
+  .fallback .shown .back {
     display: none;
   }
-  .action.next,
-  .action.skip {
-    min-width: 5.7em;
-  }
-  #popover,
-  #popover[data-kind='raise'] {
-    width: min(23em, 94%);
-    right: 50%;
-    transform: translateX(50%);
-    bottom: 33dvh;
-    max-height: 60dvh;
-  }
-  .animals {
-    gap: 0.4em;
-  }
-  .dialog-box {
-    padding: 1em 1.05em;
-  }
-  .animals button {
-    font-size: 0.88em;
-  }
-  .speeds button {
-    padding: 0.35em 0.6em;
+  /* Swap sides directly on touch devices without WebGL 2. */
+  .fallback .flip,
+  .fallback .back,
+  .fallback .face {
+    transform: none;
+    transform-style: flat;
+    transition: none;
   }
 }
-@media (max-width: 1050px) and (aspect-ratio > 1/1), (max-width: 360px) {
+@media (max-width: 1050px) {
   .choices .portrait {
     display: none;
   }
 }
-@media (max-height: 520px) and (aspect-ratio > 1/1) {
+@media (max-height: 520px) {
   #game {
     font-size: 1.75vw;
   }
@@ -1223,22 +1088,6 @@ dialog input[type='range'] {
   position: absolute;
   transform: translate(-50%, -52%);
 }
-@media (max-aspect-ratio: 1/1) {
-  .fallback .table-shadow {
-    height: 79.6%;
-    top: 8.5%;
-  }
-  .fallback .scenery {
-    background-image: url('/room-tall.webp');
-    background-size: 100% 100%;
-  }
-  .fallback .sprite {
-    width: 17cqw;
-  }
-  .fallback .self .sprite {
-    width: 19cqw;
-  }
-}
 .fallback #pot:before {
   content: '';
   display: block;
@@ -1251,12 +1100,6 @@ dialog input[type='range'] {
   transform: translateX(-50%);
 }
 
-@media (max-aspect-ratio: 1/1) {
-  .fallback #pot::before {
-    width: 11cqw;
-    height: 11cqw;
-  }
-}
 .has-preview {
   width: min(48em, 92vw);
 }
@@ -1337,5 +1180,202 @@ dialog input[type='range'] {
   }
   .animals button {
     padding: 0.2em;
+  }
+}
+
+#game {
+  --bottom: max(14dvh, 57px);
+  --safe: max(env(safe-area-inset-left), env(safe-area-inset-right));
+}
+.depth .table-area {
+  width: min(calc(100% - 2 * var(--safe)), 208dvh);
+  height: auto;
+  top: env(safe-area-inset-top);
+  bottom: calc(var(--bottom) + env(safe-area-inset-bottom));
+}
+.depth .seat {
+  font-size: max(10px, 1.08cqw);
+}
+.depth .plate {
+  top: 0;
+  transform: translate(-50%, -50%);
+}
+.depth .self .plate {
+  font-size: 1.07em;
+}
+.depth .seat::before {
+  top: -5cqw;
+}
+.depth .seat:not(.self) .tag {
+  translate: 0 1.18em;
+}
+.depth.online .seat:not(.self) .tag {
+  translate: 0 1.55em;
+}
+.depth .seat.near:not(.self) .tag {
+  translate: 0 1.55em;
+}
+.depth .hand {
+  transform: translate(-50%, -50%);
+}
+.depth .hand.mine {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: max(14px, 1.55cqw);
+}
+.depth .mine.revealed .type {
+  top: 96%;
+}
+.depth [data-card] {
+  position: absolute;
+  translate: -50% -50%;
+}
+.depth .mine [data-card] {
+  min-height: 44px;
+}
+.depth [data-card]:focus-visible {
+  background: #ffda8940;
+  outline-offset: -3px;
+}
+.action.look[data-cmd='look'] {
+  letter-spacing: 0;
+  gap: 0.2em;
+}
+.depth #toast {
+  font-size: clamp(14px, 1.35cqw, 24px);
+}
+.depth #pot {
+  transform: translate(-50%, 0);
+}
+.depth .pot-label {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 0.7em;
+}
+.depth .pot-label::before,
+.depth .pot-label::after {
+  content: none;
+}
+.depth #pot b {
+  vertical-align: middle;
+  font-size: 2.9cqw;
+}
+.depth .pot-info {
+  margin-top: 0;
+}
+.depth .self .tag {
+  padding: 0.1em 0.55em;
+}
+.depth #pick {
+  width: max(44px, 10cqw);
+  height: max(44px, 10cqw);
+}
+#rotate {
+  text-align: center;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
+  outline: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: radial-gradient(ellipse, #352437, #100d19 78%);
+}
+#rotate[open] {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1rem;
+}
+#rotate::backdrop {
+  background: #100d19;
+  backdrop-filter: none;
+}
+#rotate svg {
+  width: 4.4rem;
+  color: #f3c57b;
+}
+#rotate h2 {
+  font: 400 min(7vw, 32px) var(--brush);
+  margin: 0;
+  color: #ffdf9b;
+}
+#rotate p {
+  color: #e6c5a4;
+}
+header {
+  padding-inline: max(2.35vw, var(--safe));
+}
+footer {
+  padding-inline: max(3vw, var(--safe));
+  padding-bottom: max(1.8dvh, env(safe-area-inset-bottom));
+  min-height: calc(var(--bottom) + env(safe-area-inset-bottom));
+}
+#auto,
+#history,
+.action,
+.confirm,
+.choices button {
+  min-height: 44px;
+}
+@media (max-height: 560px), (max-width: 960px) {
+  .brand {
+    font-size: clamp(10px, 1.4vw, 14px);
+  }
+  #round {
+    margin-top: 0.15em;
+  }
+  nav {
+    font-size: clamp(11px, 1.4vw, 14px);
+  }
+  .depth .plate {
+    padding: 0.14em 0.41em;
+    min-width: 0;
+    min-height: 1.88em;
+    gap: 0.26em;
+  }
+  .depth .seat:not(.self) .tag {
+    translate: 0 1em;
+  }
+  .depth .pot-label,
+  .depth .pot-info,
+  #toast {
+    font-size: max(10px, 1.18cqw);
+  }
+  .depth #pot b {
+    font-size: max(22px, 3cqw);
+  }
+  footer {
+    padding-inline: max(2vw, var(--safe));
+  }
+  #actions {
+    font-size: min(2.32vw, 4.1dvh);
+  }
+  #popover {
+    width: min(27em, 65vw);
+  }
+  #popover[data-kind='raise'] {
+    width: min(20em, 50vw);
+  }
+}
+@media (max-width: 740px) {
+  #actions {
+    font-size: 2.35vw;
+  }
+  #history,
+  #auto {
+    font-size: 1.82vw;
+  }
+  .action {
+    min-width: 4.62em;
+    gap: 0.2em;
+  }
+  .action.call {
+    min-width: 5.65em;
+  }
+  .action svg {
+    display: none;
   }
 }

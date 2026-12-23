@@ -38,7 +38,9 @@ export function database(path) {
             JSON.stringify(archive),
           )
         if (op) db.prepare('INSERT INTO operations VALUES (?,?)').run(id, op)
-        if (!write.run(s.version, JSON.stringify(s), s.version - 1).changes)
+        // Private reveals advance storage without exposing a gap in the public version.
+        const revision = s.revision ?? s.version
+        if (!write.run(revision, JSON.stringify(s), revision - 1).changes)
           throw Error('已有其他进程更新牌桌')
         db.exec('COMMIT')
       } catch (error) {

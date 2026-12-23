@@ -1,8 +1,10 @@
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { extname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { attachTable } from './service.js'
+import { clips, clipPath } from '../src/interactions.js'
 
 const markOnline = (html) => html.replace('<head>', '<head><meta name="zjh-online" content="1">')
 const types = {
@@ -18,8 +20,9 @@ function staticSite(req, res) {
   try {
     let file = decodeURIComponent(req.url.split('?')[0])
     if (file === '/') file = '/index.html'
-    const type = types[extname(file)]
-    if (type && /^\/(?:assets\/)?[\p{L}\d_-]+\.[a-z0-9]+$/u.test(file)) {
+    const audio = clips.some((name) => file === clipPath(name))
+    const type = audio ? 'audio/wav' : types[extname(file)]
+    if (type && (audio || /^\/(?:assets\/)?[\p{L}\d_-]+\.[a-z0-9]+$/u.test(file))) {
       const body = readFileSync('dist' + file)
       res.writeHead(200, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' })
       return res.end(file === '/index.html' ? markOnline(body.toString()) : body)
@@ -54,16 +57,18 @@ export async function createApp({ dev = false, ...options } = {}) {
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const dev = process.argv.includes('--dev')
-  const host = process.env.HOST || '127.0.0.1'
-  const port = Number(process.env.PORT || (dev ? 5173 : 3000))
+  const host = process.env.HOST || (dev ? '127.0.0.1' : '0.0.0.0')
+  const port = Number(process.env.PORT || (dev ? 5173 : 3333))
   if (!dev) readFileSync('dist/index.html')
-  const app = await createApp({
-    dev,
-    path: process.env.TABLE_DB,
-    iceServers: JSON.parse(process.env.ICE_SERVERS || '[]'),
+  const app = await createApp({ dev, path: process.env.TABLE_DB })
+  app.http.listen(port, host, () => {
+    const url = (address) => 'http://' + address + ':' + app.http.address().port + '/'
+    console.log('生肖炸金花已启动 ' + url(host === '0.0.0.0' ? '127.0.0.1' : host))
+    if (host === '0.0.0.0') {
+      for (const network of Object.values(networkInterfaces()).flat()) {
+        if (network.family === 'IPv4' && !network.internal) console.log('局域网 ' + url(network.address))
+      }
+    }
   })
-  app.http.listen(port, host, () =>
-    console.log('生肖炸金花已启动 http://' + host + ':' + app.http.address().port + '/'),
-  )
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => app.close())
 }
