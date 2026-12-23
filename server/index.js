@@ -7,6 +7,8 @@ import { attachTable } from './service.js'
 import { clips, clipPath } from '../src/interactions.js'
 
 const markOnline = (html) => html.replace('<head>', '<head><meta name="zjh-online" content="1">')
+const audioPaths = new Set(clips.map(clipPath))
+const audioTypes = { '.WAV': 'audio/wav', '.mp3': 'audio/mpeg' }
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
@@ -21,8 +23,8 @@ function staticSite(req, res) {
   try {
     let file = decodeURIComponent(req.url.split('?')[0])
     if (file === '/') file = '/index.html'
-    const audio = clips.some((name) => file === clipPath(name))
-    const type = audio ? 'audio/wav' : types[extname(file)]
+    const audio = audioPaths.has(file)
+    const type = (audio ? audioTypes : types)[extname(file)]
     if (type && (audio || /^\/(?:assets\/)?[\p{L}\d_-]+\.[a-z0-9]+$/u.test(file))) {
       const body = readFileSync('dist' + file)
       res.writeHead(200, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' })

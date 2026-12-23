@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { createApp } from '../server/index.js'
+import { clips, clipPath } from '../src/interactions.js'
 
 // Run against a temporary table without touching saved games.
 const app = await createApp({ path: ':memory:' })
@@ -136,9 +137,14 @@ try {
   assert.ok(await a.isDisabled(interact))
   assert.ok(await b.isEnabled(interact))
   for (const page of [a, b]) await page.click('[data-cmd="sound"]')
-  for (const [i, name] of ['番茄大灌篮', '全体起立', '伞兵一号'].entries()) {
+  for (const [i, name] of clips.entries()) {
     await b.tap(interact)
+    const path = clipPath(name)
+    const loaded = b.waitForResponse((r) => decodeURIComponent(new URL(r.url()).pathname) === path)
     await b.tap('[data-clip="' + name + '"]')
+    const response = await loaded
+    assert.equal(response.status(), 200)
+    assert.equal(response.headers()['content-type'], path.endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav')
     for (const page of [a, b]) {
       await page.waitForFunction((index) => window.clipsPlayed.length > index, i)
       assert.equal(await page.evaluate(() => window.clipsPlayed.length), i + 1)
@@ -148,10 +154,10 @@ try {
   await a.click('[data-cmd="sound"]')
   await b.tap(interact)
   await b.tap('[data-clip="全体起立"]')
-  await b.waitForFunction(() => window.clipsPlayed.length === 4)
+  await b.waitForFunction((count) => window.clipsPlayed.length === count, clips.length + 1)
   await a.click('.mine [data-card="1"]')
   await a.waitForSelector('.mine .shown')
-  assert.equal(await a.evaluate(() => window.clipsPlayed.length), 3)
+  assert.equal(await a.evaluate(() => window.clipsPlayed.length), clips.length)
   assert.equal(await a.textContent('.mine .type'), '')
   assert.equal(await b.locator('#hand0 .shown').count(), 0)
   assert.equal(await b.locator('.mine.revealed').count(), 0)
@@ -272,6 +278,10 @@ try {
     await c.waitForSelector('.summary')
     assert.match(await c.innerText('#round'), /明注封顶 40/)
     assert.ok(await c.isHidden(interact))
+    await c.tap('[data-cmd="sound"]')
+    await b.tap(interact)
+    await b.tap('[data-clip="番茄连招"]')
+    await c.waitForFunction(() => window.clipsPlayed.length === 1)
     assert.equal(await c.locator('.mine, .revealed, #pick:visible, .action.call').count(), 0)
     assert.equal(await c.locator('.seat').count(), 12)
   }
