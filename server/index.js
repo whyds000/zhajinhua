@@ -15,6 +15,7 @@ const types = {
   '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
 }
 function staticSite(req, res) {
   try {

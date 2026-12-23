@@ -995,6 +995,10 @@ dialog input[type='range'] {
 .sprite {
   background: url(/animals.webp) calc(var(--id) / 11 * 100%) center / 1200% 100% no-repeat;
 }
+.portrait.chenlong,
+.sprite.chenlong {
+  background: url(/chenlong.webp) center / contain no-repeat;
+}
 .portrait {
   width: 100%;
   aspect-ratio: 1;

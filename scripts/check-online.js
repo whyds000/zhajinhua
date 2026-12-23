@@ -67,9 +67,17 @@ async function visit(animal, mobile = false) {
     await rotate(page, '#net-dialog')
     assert.equal(await page.inputValue('#nickname'), '小林')
   }
+  const dragon = webgl && animal === 4 ? page.waitForResponse((r) => r.url().endsWith('.glb')) : null
   await page.click(`[data-net="animal"][data-id="${animal}"]`)
   await click(page, 'join')
   await page.waitForSelector('#net-bar')
+  if (dragon) {
+    const response = await dragon
+    assert.equal(response.status(), 200)
+    assert.equal(response.headers()['content-type'], 'model/gltf-binary')
+  } else if (!webgl && animal === 4) {
+    assert.equal(await page.locator('.self .sprite.chenlong').count(), 1)
+  }
   return page
 }
 async function fullTable(host, guest) {

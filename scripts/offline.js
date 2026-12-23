@@ -7,7 +7,7 @@ const read = (path) => readFileSync(join(dir, path), 'utf8')
 const legal = ['three', '@fontsource/ma-shan-zheng']
   .map((pkg) => readFileSync(join('node_modules', pkg, 'LICENSE'), 'utf8'))
   .join('\n\n')
-const mime = { woff2: 'font/woff2', svg: 'image/svg+xml', webp: 'image/webp' }
+const mime = { woff2: 'font/woff2', svg: 'image/svg+xml', webp: 'image/webp', glb: 'model/gltf-binary' }
 const files = [...readdirSync(dir), ...readdirSync(join(dir, 'assets')).map((f) => 'assets/' + f)]
 const resources = files
   .filter((f) => mime[f.split('.').at(-1)])
@@ -19,6 +19,8 @@ function embed(text) {
   for (const [path, url] of resources) {
     const ref = path.startsWith('assets/') ? './' + path.slice(7) : '../' + path
     text = text.replaceAll(ref, url).replaceAll('./' + path, url)
+    // Imported assets can use new URL("<filename>.glb", import.meta.url) beside the JS.
+    if (path.startsWith('assets/')) text = text.replaceAll('"' + path.slice(7) + '"', '"' + url + '"')
   }
   return text
 }
@@ -27,6 +29,7 @@ const script = html.match(/<script [^>]*src="([^"]+[.]js)"[^>]*><[/]script>/)
 const style = html.match(/<link rel="stylesheet" [^>]*href="([^"]+[.]css)"[^>]*>/)
 if (!script || !style) throw Error('Expected a single Vite entry point and stylesheet')
 const code = embed(read(script[1])).replaceAll('</script', '<\\/script')
+if (!code.includes('data:model/gltf-binary;base64,')) throw Error('辰龙 GLB 未内嵌到离线单文件')
 const css = embed(read(style[1]))
 html = embed(html.replace(script[0], '').replace(style[0], '<!-- CSS -->'))
   .replace('<!-- CSS -->', () => '<style>' + css + '</style>')

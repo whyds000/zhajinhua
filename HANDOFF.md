@@ -8,6 +8,8 @@
 
 现有[样板与验收记录](真3D横屏改造方案.md#第-1-阶段验收记录)可供对照。运行 `npm run solo`，按 V 在同一局切换正面与侧面。构建版固定对局镜头。移动端只维护横屏，竖屏提示盖住原生弹窗，单机暂停，联机继续计时。
 
+[辰龙 GLB](assets/chenlong/README.md#游戏接入)已单独接入单机、联机和离线版。牌桌和选角预览共享一次加载，各自使用独立骨骼。其余 11 个生肖仍由 `animal(id)` 绘制。[本人看牌](assets/3d-stage1/chenlong-peek.jpg)和[对面座位](assets/3d-stage1/chenlong-far.jpg)可供对照。
+
 ## 联机维护
 
 - 房主在「牌桌」开场或局间设置明注上限。`server/table.js` 的 `begin` 和 `stakeLimit` 命令校验权限和金额，`s.stakeLimit` 保存下次发牌的值，`startHand` 将它固定在 `g.stakeLimit`。结算后修改不影响上局，也不重置发牌倒计时。旧快照和新场默认 40 分。`src/game.js` 的 `legal` 按本人明闷状态生成翻倍档位和最后的封顶档，跟注和比牌继续走 `price`。下文固定 40 分的例子适用于单机和联机默认值。
@@ -50,7 +52,7 @@ npm run dev
 | --- | --- | --- |
 | 改底注、牌型、轮次、比牌费用 | [src/game.js](src/game.js) 的常量、`score`、`legal`、`act` | 同步 [src/main.js](src/main.js) 的 `rules` 文案、[README](README.md) 和 [测试](test/game.test.js) |
 | 改电脑决策或行动速度 | `game.js` 的 `bot`、`main.js` 的 `schedule` | 目前电脑共用概率策略，速度只影响等待时间。暗牌决策不读取手牌强度 |
-| 改生肖造型和配色 | [src/zodiac.js](src/zodiac.js) 的 `names`、`animal(id)` 和材质 | 同步选角缩略图与静态模式共用的 `public/animals.webp` |
+| 改生肖造型和配色 | 辰龙见 [src/chenlong.js](src/chenlong.js)，其余生肖见 [src/zodiac.js](src/zodiac.js) 的 `animal(id)` 和材质 | 辰龙头像为 `public/chenlong.webp`，其余生肖沿用 `public/animals.webp` |
 | 改座位、灯光、筹码或预览 | [table-view.js](src/table-view.js) 的 `tableSeats`、`staticSeats` 和 [scene.js](src/scene.js) 的 `createScene`、`turntable` | 检查 `main.js` 的 `placeSeats`、实体牌点击区和静态回退 |
 | 改木楼、窗格、帷幔或灯笼 | [src/room.js](src/room.js) 的 `createRoom`、`animate` | 检查主视角、侧视和静态模式背景 |
 | 改按钮、弹窗、动画或音效 | [index.html](index.html)、`main.js`、`style.css`、[src/icons.js](src/icons.js)、[src/sound.js](src/sound.js) | 操作由 `data-cmd` 分发，音效使用 Web Audio 在首次交互后启用 |
@@ -84,7 +86,7 @@ npm run dev
 - `animals.webp` 按生肖编号横排 12 张等宽头像。静态回退使用 `room.webp`。旧 `room-tall.webp` 已无运行时引用。模型或房间修改后需另行更新对应图片，构建不会自动生成。
 - 无 WebGL 2 时，主场景使用静态角色与桌面，仍可打牌，选角界面不提供模型旋转。3D 模式下可用拖动或方向键旋转选角预览。
 - `localStorage` 的 `zodiac.settings.1` 保存人数、单牌概率、生肖、音效、速度和动效。`singleRate` 缺失或无效时使用自然发牌。刷新会重新开局，积分和牌局记录只保存在内存。存储不可用时仍可游玩。若异常设置导致加载失败，可在该页面的开发者工具中仅删除这个键再刷新。
-- 单文件脚本依赖一个 JS 入口和一个 CSS 入口，内嵌 WOFF2、SVG、WebP。新增资源格式、多入口、动态加载或升级 Vite 后，检查资源是否仍全部内嵌。Three.js 与 Ma Shan Zheng 字体许可随构建写入 `dist/LICENSES.txt` 和离线 HTML。
+- 单文件脚本依赖一个 JS 入口和一个 CSS 入口，内嵌 WOFF2、SVG、WebP 和 GLB。新增资源格式、多入口、动态加载或升级 Vite 后，检查资源是否仍全部内嵌。Three.js 与 Ma Shan Zheng 字体许可随构建写入 `dist/LICENSES.txt` 和离线 HTML。
 
 ## 4. 回归验收
 

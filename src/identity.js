@@ -1,3 +1,4 @@
+export const CHENLONG = 4
 export const names = [
   '子鼠',
   '丑牛',

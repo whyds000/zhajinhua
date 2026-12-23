@@ -4,7 +4,29 @@ import { batchFixtures } from './geometry.js'
 import { makeHand } from './cards.js'
 import { depth, floorY } from './table-view.js'
 import { animal } from './zodiac.js'
+import { CHENLONG } from './identity.js'
+import { portrait } from './icons.js'
+import { createChenlong, loadChenlong } from './chenlong.js'
+import chenlongUrl from '../assets/chenlong/Chenlong.glb?url'
+
 const tau = 2 * Math.PI
+let chenlongAsset
+
+// Preserve the seat or picker transform, including rotations made while the GLB loads.
+async function attachChenlong(actor, seated, redraw) {
+  try {
+    chenlongAsset ??= loadChenlong(chenlongUrl)
+    actor.dragon = createChenlong(await chenlongAsset, seated)
+  } catch (error) {
+    console.warn('辰龙模型加载失败，沿用原造型', error)
+    return
+  }
+  actor.root.traverse((part) => part.geometry?.dispose())
+  actor.root.clear().add(actor.dragon.model)
+  actor.head = actor.eyes = actor.arms = null
+  redraw()
+}
+
 const textureLoader = new T.TextureLoader()
 function texture(url, onLoad) {
   const map = textureLoader.load(url, onLoad)
@@ -497,21 +519,22 @@ export function createScene(canvas, area) {
       const f = actor.focus,
         a = actor.active,
         d = actor.dim
-      let look = 0
+      let looking = 0
       if (!reduced && flips[i] && now < flips[i] + 640) {
-        look = Math.sin((Math.PI * Math.max(0, now - flips[i])) / 640)
+        looking = Math.max(0, now - flips[i]) / 640
         moving = true
       }
-      const push = flight?.seat === i ? Math.sin((Math.PI * (now - flight.start)) / 360) : 0
-      head.rotation.y =
-        (p.near ? -0.48 : 0) + Math.sin(t * 0.96 + id * 11) * 0.09 + (pointerX - p.screen.x) * 0.003 * f
-      head.rotation.x =
-        -0.065 +
-        Math.sin(t * 1.54 + id) * 0.035 +
-        0.27 * d -
-        0.105 * a +
-        0.36 * look +
-        (pointerY - p.screen.y) * 0.004 * f
+      const pushing = flight?.seat === i ? (now - flight.start) / 360 : 0
+      const yaw = (pointerX - p.screen.x) * 0.003 * f
+      const pitch = 0.27 * d - 0.105 * a + (pointerY - p.screen.y) * 0.004 * f
+      if (actor.dragon) {
+        actor.dragon.pose(t, looking, Math.max(0, pushing), p.near, yaw, pitch)
+        continue
+      }
+      const look = Math.sin(Math.PI * looking),
+        push = Math.sin(Math.PI * pushing)
+      head.rotation.y = (p.near ? -0.48 : 0) + Math.sin(t * 0.96 + id * 11) * 0.09 + yaw
+      head.rotation.x = -0.065 + Math.sin(t * 1.54 + id) * 0.035 + pitch + 0.36 * look
       head.rotation.z = Math.cos(t * 1.16 + id) * 0.042 + 0.072 * f
       head.position.y = 0.025 * Math.sin(t * 2.5 + id * 7) + 0.05 * a - 0.09 * d
       const blink = (t + 1.21 + id * 11.31) % (3.6 + id * 0.127)
@@ -546,7 +569,9 @@ export function createScene(canvas, area) {
         else if (e.kind === 'end') payout = now + (flight ? 360 : 0)
         else if (e.amount) {
           const player = actors[g.players[e.seat].id]
-          const from = player.arms[1].localToWorld(new T.Vector3(0, 0, 1.15))
+          const from = player.dragon
+            ? player.dragon.grip.getWorldPosition(new T.Vector3())
+            : player.arms[1].localToWorld(new T.Vector3(0, 0, 1.15))
           flight = { seat: e.seat, start: now, from }
         }
         if (e.kind === 'look') flips[e.seat] = now
@@ -561,7 +586,9 @@ export function createScene(canvas, area) {
       const p = layout[i],
         player = g.players[i]
       if (!p) return hand.set(null)
-      const { root, seat, blur } = actors[player.id]
+      const actor = actors[player.id]
+      if (player.id === CHENLONG) actor.ready ??= attachChenlong(actor, true, invalidate)
+      const { root, seat, blur } = actor
       root.visible = seat.visible = blur.visible = true
       root.position.set(p.x, 98, p.z)
       root.rotation.y = p.yaw
@@ -570,7 +597,16 @@ export function createScene(canvas, area) {
       seat.rotation.y = p.yaw
       seat.scale.copy(root.scale)
       blur.position.set(p.x, floorY + 1, p.z)
-      if (!fresh && g.hands[i] && !game.hands[i]) flips[i] = now
+      if (!fresh && g.hands[i]) {
+        // Later individual peeks are private and have no public look event.
+        const peek =
+          player.id === CHENLONG
+            ? p.self &&
+              !g.winners.length &&
+              g.hands[i].some((card, j) => card != null && game.hands[i]?.[j] == null)
+            : !game.hands[i]
+        if (peek) flips[i] = now
+      }
       hand.set(p, g.hands[i], player.out, dealTime && dealTime + i * 11, fresh ? null : now)
     })
     game = g
@@ -593,7 +629,7 @@ function turntable() {
   const context = view.getContext('webgl2', { alpha: true, antialias: true })
   if (!context)
     return (host, id) => {
-      host.innerHTML = '<div class="portrait" style="--id:' + id + '"></div>'
+      host.innerHTML = portrait(id)
     }
   const renderer = new T.WebGLRenderer({ canvas: view, context, alpha: true, antialias: true })
   renderer.setSize(520, 520, false)
@@ -630,12 +666,19 @@ function turntable() {
       if (model) scene.remove(model)
       index = id
       rotation = 0.22
-      models[id] ??= animal(id).root
+      if (!models[id]) {
+        const actor = animal(id)
+        models[id] = actor.root
+        if (id === CHENLONG)
+          attachChenlong(actor, false, () => {
+            if (model === actor.root) update()
+          })
+      }
       model = models[id]
       scene.add(model)
       model.visible = true
       model.position.set(0, id === 3 ? -0.14 : 0.025, 0)
-      model.scale.setScalar(id === 3 ? 0.87 : id === 4 ? 0.98 : 1.022)
+      model.scale.setScalar(id === 3 ? 0.87 : id === CHENLONG ? 0.98 : 1.022)
     }
     update()
   }

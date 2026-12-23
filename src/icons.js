@@ -1,3 +1,8 @@
+import { CHENLONG } from './identity.js'
+
+export const portrait = (id, className = 'portrait') =>
+  `<span class="${className}${id === CHENLONG ? ' chenlong' : ''}" style="--id:${id}"></span>`
+
 const shapes = {
   rules:
     '<path d="M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14M5 9q2-.6 4 0m-4 4q2-.6 4 0m6-4q2-.6 4 0m-4 4q2-.6 4 0"/>',

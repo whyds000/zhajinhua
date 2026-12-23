@@ -23,7 +23,7 @@ import {
   NATURAL_SINGLE_RATE,
   validSingleRate,
 } from './game.js'
-import { icon } from './icons.js'
+import { icon, portrait } from './icons.js'
 import { unlock, sound, stopClip } from './sound.js'
 import { clips } from './interactions.js'
 import { createOnline, waitingGame, intermission } from './online.js'
@@ -341,7 +341,7 @@ function render(events = []) {
         '" style="' +
         (scene ? '' : pos(x, y)) +
         '">' +
-        (!scene ? '<div class="sprite" style="--id:' + p.id + '"></div>' : '') +
+        (!scene ? portrait(p.id, 'sprite') : '') +
         '<div class="plate">' +
         (i === g.dealer ? '<div class="dealer">庄</div>' : '') +
         (online
@@ -537,7 +537,7 @@ function chooseAction(kind) {
     .map((i) => {
       const text = raising
         ? '加至 ' + num(i) + (i === limit ? '<small>封顶</small>' : '')
-        : `<span class="portrait" style="--id:${g.players[i].id}"></span>${seated(i)}`
+        : portrait(g.players[i].id) + seated(i)
       return `<button data-value="${i}">${text}</button>`
     })
     .join('')
@@ -585,16 +585,7 @@ function modal(type) {
       '<p id="rate-hint">数值越低，三张散牌越少。下局起全桌生效。</p>' +
       '<div class="setting">我的生肖</div><div class="animals">' +
       names
-        .map(
-          (n, i) =>
-            '<button data-animal="' +
-            i +
-            '"><span class="portrait" style="--id:' +
-            i +
-            '"></span>' +
-            n +
-            '</button>',
-        )
+        .map((n, i) => `<button data-animal="${i}">${portrait(i)}${n}</button>`)
         .join('') +
       '</div>' +
       '<div class="setting">电脑速度<div class="speeds">' +

@@ -86,11 +86,25 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('requestfailed', (r) => errors.push(r.url().slice(0, 100)))
-  await page.addInitScript(() =>
-    localStorage.setItem('zodiac.settings.1', JSON.stringify({ motion: false, sound: false })),
-  )
+  await page.addInitScript(() => {
+    localStorage.setItem('zodiac.settings.1', JSON.stringify({ motion: false, sound: false }))
+    // A missing GLB leaves a playable procedural dragon. Require a skinned draw in both views.
+    const gl = WebGL2RenderingContext.prototype
+    const draw = gl.drawElements
+    const skinned = new WeakSet()
+    gl.drawElements = function (...args) {
+      if (
+        !skinned.has(this.canvas) &&
+        this.getUniformLocation(this.getParameter(this.CURRENT_PROGRAM), 'boneTexture')
+      )
+        skinned.add(this.canvas)
+      return draw.apply(this, args)
+    }
+    window.skinned = skinned
+  })
   await page.goto(pathToFileURL(file).href)
   await page.waitForSelector('#game.depth')
+  await page.waitForFunction(() => window.skinned.has(document.querySelector('#scene')))
   assert.equal(await page.locator('.seat').count(), 12)
   assert.equal(await page.locator('.hand .slot, .hand.revealed').count(), 0)
   await inspectLayout(page)
@@ -119,6 +133,8 @@ try {
     await checkHandPixels(page)
   }
   await page.click('#pick')
+  await page.waitForFunction(() => window.skinned.has(document.querySelector('#model canvas')))
+  assert.equal(await page.locator('[data-animal="4"] .chenlong').count(), 1)
   await page.locator('#model canvas').press('ArrowLeft')
   await rotate(page)
   await restore(page)

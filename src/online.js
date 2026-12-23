@@ -1,5 +1,5 @@
 import './online.css'
-import { icon } from './icons.js'
+import { icon, portrait } from './icons.js'
 import { names, label, rateLabel, SYSTEM } from './identity.js'
 import { connectTable } from './network.js'
 import { ANTE, STAKE_STEP, MAX_STAKE_LIMIT, validStakeLimit } from './game.js'
@@ -98,7 +98,7 @@ function profile(name, animal, taken, joining) {
     <h3>我的生肖</h3><div class="animals">${names
       .map(
         (n, i) =>
-          `<button type="button" data-net="animal" data-id="${i}" aria-pressed="${animal === i}" ${!full && taken.includes(i) ? 'disabled' : ''}><span class="portrait" style="--id:${i}"></span>${n}</button>`,
+          `<button type="button" data-net="animal" data-id="${i}" aria-pressed="${animal === i}" ${!full && taken.includes(i) ? 'disabled' : ''}>${portrait(i)}${n}</button>`,
       )
       .join('')}</div>
     <p>${full ? '本桌已满，先旁观等候空位。入座时若生肖已被占用将自动分配。' : joining ? '同桌共用一副牌，开局后加入将先旁观。' : '更换生肖和用户名不会改变积分或欠款。'}</p>
