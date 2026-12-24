@@ -39,8 +39,9 @@ export function createChenlong({ scene, animations }, seated) {
     peek = play('Peek'),
     push = play('Push')
   const head = model.getObjectByName('Head'),
+    peekGrip = model.getObjectByName('GripL'),
     grip = model.getObjectByName('GripR')
-  if (!head?.isBone || !grip?.isBone) throw Error('缺少辰龙头部或右爪骨骼')
+  if (!head?.isBone || !grip?.isBone || !peekGrip?.isBone) throw Error('缺少辰龙头部或前爪骨骼')
   const base = head.quaternion.clone()
 
   // Sample the same clock as the cards and chips. No queued actions survive a new hand.
@@ -60,5 +61,5 @@ export function createChenlong({ scene, animations }, seated) {
     head.rotateY(yaw - (near ? 0.77 : 0)).rotateX(pitch)
   }
   pose(0, 0, 0, false, 0, 0)
-  return { model, grip, pose }
+  return { model, grip, peekGrip, pose }
 }

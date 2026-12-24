@@ -1,7 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { start, act, look } from '../src/game.js'
-import { seatOrder, staticSeats, tableSeats, visibleHands } from '../src/table-view.js'
+import { seatOrder, staticSeats, tableSeats, visibleHands, tableChanges } from '../src/table-view.js'
+
+test('只播放同局新增动作，区分发牌、断线恢复、旁观入座与私有翻牌', () => {
+  const deal = { kind: 'deal', amount: 20 }
+  const action = { kind: 'duel', seat: 1, other: 0, loser: 0, amount: 20 }
+  const end = { kind: 'end', amount: 80, winners: [1] }
+  const lobby = { game: null, handId: 0 }
+  const first = { handId: 1, game: { seat: 1, log: [deal] } }
+  const final = { handId: 1, game: { seat: 1, log: [deal, action, end] } }
+  assert.deepEqual(tableChanges(lobby, first, true), { fresh: true, events: [deal] })
+  assert.deepEqual(tableChanges(first, final, true), { fresh: false, events: [action, end] })
+  assert.deepEqual(tableChanges(final, final, true).events, [])
+  assert.deepEqual(tableChanges(first, { ...first, version: 45 }, true).events, [])
+  assert.deepEqual(tableChanges(null, final, true).events, [])
+  assert.deepEqual(tableChanges(first, final, false).events, [])
+  assert.deepEqual(tableChanges(lobby, first, false).events, [])
+  assert.deepEqual(tableChanges(lobby, final, true).events, [])
+  assert.deepEqual(tableChanges(final, { ...first, handId: 2 }, true).events, [deal])
+  const watching = { handId: 1, game: { ...first.game, seat: -1 } }
+  assert.deepEqual(tableChanges(watching, final, true), { fresh: true, events: [] })
+})
 
 test('空桌、等待、旁观和 2～12 人座次只旋转显示位置', () => {
   assert.deepEqual(tableSeats(0, -1), [])

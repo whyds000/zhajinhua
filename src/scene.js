@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { createRoom } from './room.js'
-import { batchFixtures } from './geometry.js'
-import { makeHand } from './cards.js'
-import { depth, floorY } from './table-view.js'
+import { makeTable, makeChairs } from './furniture.js'
+import { paint, contactShadow } from './geometry.js'
+import { makeHand, dealDuration } from './cards.js'
+import { seatScale, seatHeight } from './table-view.js'
 import { animal } from './zodiac.js'
 import { CHENLONG } from './identity.js'
 import { portrait } from './icons.js'
@@ -34,15 +35,6 @@ function texture(url, onLoad) {
   map.anisotropy = 4
   return map
 }
-function canvasMap(size, paint) {
-  const tile = document.createElement('canvas')
-  tile.width = tile.height = size
-  paint(tile.getContext('2d'), size)
-  const map = new T.CanvasTexture(tile)
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
-  return map
-}
 function disc(parent, r, z, material) {
   const mesh = new T.Mesh(new T.CircleGeometry(r, 192), material)
   mesh.position.z = z
@@ -56,106 +48,9 @@ function cylinder(parent, rt, rb, h, z, material) {
   parent.add(mesh)
   return mesh
 }
-// Rotate a cross-section around the tabletop. The same radial UVs work for
-// the flat felt, the recessed wood inlay and the rounded cushion above it.
-function rail(onLoad) {
-  const vertices = [],
-    uv = [],
-    indices = []
-  const profile = [
-    [0, 0],
-    [0.91, 0],
-    [0.915, 3],
-    [0.922, 7],
-    [0.933, 8],
-    [0.94, 10],
-    [0.947, 16],
-    [0.957, 20],
-    [0.97, 21],
-    [0.978, 19],
-    [0.986, 14],
-    [0.99, 9],
-    [0.995, 7],
-    [1, 3],
-  ]
-  for (const [radius, height] of profile) {
-    for (let i = 0; i <= 192; i++) {
-      const x = radius * Math.cos((tau * i) / 192),
-        y = radius * Math.sin((tau * i) / 192)
-      const k = vertices.length / 3
-      vertices.push(670 * x, 670 * y, height)
-      uv.push(0.5 + x * 0.5, 0.5 + y * 0.5)
-      if (radius && i) indices.push(k - 194, k - 1, k, k - 194, k, k - 193)
-    }
-  }
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
-  geo.setIndex(indices)
-  geo.computeVertexNormals()
-  return new T.Mesh(
-    geo,
-    new T.MeshPhongMaterial({
-      map: texture('./table.webp', onLoad),
-      color: 0xc4d5f2,
-      specular: 0x1c1112,
-      shininess: 48,
-    }),
-  )
-}
-function table(onLoad) {
-  const board = new T.Group()
-  const edge = canvasMap(512, (ctx, s) => {
-    const grad = ctx.createLinearGradient(0, 0, 0, s)
-    for (const [offset, color] of [
-      [0, '#411418'],
-      [0.1, '#943622'],
-      [0.27, '#451313'],
-      [0.52, '#682316'],
-      [0.97, '#36100f'],
-      [1, '#190d13'],
-    ])
-      grad.addColorStop(offset, color)
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, s, s)
-    ctx.strokeStyle = '#c67b3863'
-    ctx.lineWidth = 9
-    for (let i = 0; i < 4; i++) {
-      ctx.save()
-      ctx.translate(64 + 128 * i, 262)
-      ctx.scale(0.72, 1.6)
-      ctx.rotate(Math.PI / 4)
-      ctx.strokeRect(-56, -56, 112, 112)
-      ctx.strokeRect(-25, -25, 50, 50)
-      ctx.restore()
-    }
-  })
-  edge.wrapS = T.RepeatWrapping
-  edge.repeat.x = 28
-  const brass = new T.MeshPhongMaterial({ color: 0xf5a94e, specular: 0xffdc89, shininess: 12 })
-  const wood = new T.MeshPhongMaterial({ map: edge, specular: 0x381811 })
-  cylinder(board, 670, 662, 37, -15, wood)
-  cylinder(board, 670.2, 670.2, 4, 2, brass)
-  cylinder(board, 665, 663, 3, -29, brass)
-  cylinder(board, 663, 647, 10, -38, wood)
-  cylinder(board, 648, 644, 3, -44, brass)
-  cylinder(board, 645, 618, 15, -53, wood)
-  board.add(rail(onLoad))
-  for (const x of [-390, 390])
-    for (const y of [-290, 290]) {
-      const leg = new T.Group()
-      leg.position.set(x, y, 0)
-      cylinder(leg, 41, 30, -floorY - 45, (floorY - 45) / 2, wood)
-      cylinder(leg, 43, 43, 7, -72, brass)
-      cylinder(leg, 34, 34, 5, floorY + 8, brass)
-      board.add(leg)
-    }
-  batchFixtures(board)
-  return board
-}
 const chipColors = ['#cc3432', '#147772', '#284d8d', '#d99b32']
 function chipMaterials(color) {
-  const top = canvasMap(256, (ctx) => {
+  const top = paint(256, 256, (ctx) => {
     ctx.translate(128, 128)
     ctx.fillStyle = color
     ctx.fillRect(-128, -128, 256, 256)
@@ -180,7 +75,7 @@ function chipMaterials(color) {
     ctx.fillStyle = color
     ctx.fillRect(-16, -16, 32, 32)
   })
-  const edge = canvasMap(256, (ctx, s) => {
+  const edge = paint(256, 256, (ctx, s) => {
     ctx.fillStyle = color
     ctx.fillRect(0, 0, s, s)
     ctx.fillStyle = '#ffeac3'
@@ -196,11 +91,16 @@ function stack(x, z, h, i, material, shadow) {
   const group = new T.Group()
   group.position.set(x, 0.7, z)
   group.rotation.x = -Math.PI / 2
-  const blur = new T.Mesh(new T.PlaneGeometry(96, 96), shadow)
+  const blur = new T.Mesh(new T.PlaneGeometry(94, 90), shadow)
   blur.position.set(1, -2, -0.2)
   group.add(blur)
   const pile = new T.Group()
   group.add(pile)
+  // Move the chips, leaving their shadow on the felt during bets and payout.
+  group.userData.lift = (height) => {
+    pile.position.z = height
+    blur.scale.setScalar(1 + height / 180)
+  }
   const side = material[i][1].clone()
   side.map = side.map.clone()
   side.map.wrapT = T.RepeatWrapping
@@ -216,53 +116,29 @@ function stack(x, z, h, i, material, shadow) {
   }
   return group
 }
-function makeChair() {
-  const chair = new T.Group()
-  const lacquer = new T.MeshPhongMaterial({ color: 0x48151a, specular: 0x944533, shininess: 27 })
-  const bronze = new T.MeshPhongMaterial({ color: 0xcc812e, specular: 0xffd088 })
-  const cushion = new T.Mesh(new T.SphereGeometry(1, 24, 16), lacquer)
-  cushion.position.set(0, -0.67, -0.24)
-  cushion.scale.set(1.18, 0.91, 0.3)
-  chair.add(cushion)
-  const rim = new T.Mesh(new T.TorusGeometry(1, 0.038, 8, 48), bronze)
-  rim.position.set(0, -0.67, -0.124)
-  rim.scale.set(1.12, 0.87, 1)
-  chair.add(rim)
-  for (const s of [-1, 1]) {
-    const arm = new T.Mesh(new T.CylinderGeometry(0.096, 0.104, 1.05, 12), lacquer)
-    arm.position.set(s * 1.083, -0.856, 0.094)
-    chair.add(arm)
-    const finial = new T.Mesh(new T.SphereGeometry(0.115, 16, 10), bronze)
-    finial.position.set(s * 1.083, -0.329, 0.094)
-    chair.add(finial)
-  }
-  for (const part of chair.children) part.position.z -= 0.72
-  const seat = cushion.clone()
-  seat.scale.set(1.2, 0.2, 1.04)
-  seat.position.set(0, -1.92, 0)
-  chair.add(seat)
-  const post = new T.CylinderGeometry(0.1, 0.085, 2.03, 10)
-  for (const x of [-0.78, 0.78])
-    for (const z of [-0.58, 0.58]) {
-      const leg = new T.Mesh(post, lacquer)
-      leg.position.set(x, -2.925, z)
-      chair.add(leg)
-    }
-  batchFixtures(chair)
-  return chair
-}
 export function lights(scene) {
-  scene.add(new T.HemisphereLight(0xfff3e7, 0xe59579, 1.22))
+  scene.add(new T.HemisphereLight(0xfff2dd, 0xbc7771, 1.07))
   for (const [c, intensity, x, y, z] of [
-    [0xffefda, 2.13, -3, 6, 4.6],
-    [0xffad56, 4.55, 2, 3, -3],
-    [0x79cfff, 2.25, -5, 1, -5],
-    [0x9dcaff, 0.76, 4, 1, 3],
+    [0xffedd3, 2.32, -3, 6, 4.6],
+    [0xffab59, 3.45, 4, 2.6, -4],
+    [0x84cdff, 2.87, -3, 2, -5],
+    [0xa7d6ff, 0.86, 4, 1, 3],
   ]) {
     const light = new T.DirectionalLight(c, intensity)
     light.position.set(x, y, z)
     scene.add(light)
   }
+}
+export function frameTable(camera, w, h, scale, offsetX, offsetY, side = false) {
+  const distance = 2800,
+    yaw = side ? 0.48 : 0,
+    elevation = side ? 0.34 : 0.485
+  const horizontal = distance * Math.cos(elevation)
+  camera.position.set(horizontal * Math.sin(yaw), distance * Math.sin(elevation), horizontal * Math.cos(yaw))
+  camera.lookAt(0, 0, 0)
+  camera.fov = (2 * Math.atan(h / (2 * scale * distance)) * 180) / Math.PI
+  camera.setViewOffset(w, h, offsetX, offsetY - (side ? 0 : 19 * scale), w, h)
+  camera.updateMatrixWorld()
 }
 export function createScene(canvas, area) {
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true })
@@ -288,39 +164,16 @@ export function createScene(canvas, area) {
   }
   canvas.addEventListener('webglcontextrestored', invalidate)
   document.addEventListener('visibilitychange', invalidate)
-  const { room, animate } = createRoom(texture('./night.webp', invalidate))
-  const board = table(invalidate)
-  board.rotation.x = -Math.PI / 2
-  board.scale.y = depth
-  scene.add(room, board)
-  const shadow = new T.MeshBasicMaterial({
-    map: canvasMap(128, (c, s) => {
-      const grad = c.createRadialGradient(64, 64, 0, 64, 64, 64)
-      grad.addColorStop(0, '#010107ee')
-      grad.addColorStop(0.53, '#0101078a')
-      grad.addColorStop(1, '#01010700')
-      c.fillStyle = grad
-      c.fillRect(0, 0, s, s)
-    }),
-    transparent: true,
-    depthWrite: false,
-  })
-  function contact(w, h) {
-    const blur = new T.Mesh(new T.PlaneGeometry(w, h), shadow)
-    blur.rotation.x = -Math.PI / 2
-    blur.position.y = floorY + 0.5
-    scene.add(blur)
-    return blur
-  }
-  contact(2040, 1630)
-  const chair = makeChair()
+  const shadow = contactShadow()
+  const { room, animate } = createRoom(texture('./night.webp', invalidate), shadow)
+  const board = makeTable(texture('./table.webp', invalidate), shadow)
+  const chairs = makeChairs(shadow)
+  scene.add(room, board, chairs.group)
   const actors = Array.from({ length: 12 }, (_, id) => {
     const actor = animal(id, true, touch)
-    const seat = chair.clone(),
-      blur = contact(256, 218)
-    scene.add(seat, actor.root)
+    scene.add(actor.root)
     actor.head.scale.setScalar(id === 3 ? 0.87 : 1)
-    return { ...actor, seat, blur, active: 0, focus: 0, dim: 0 }
+    return { ...actor, active: 0, focus: 0, dim: 0 }
   })
   const back = new T.MeshBasicMaterial({ map: texture('./back.svg', invalidate) })
   const hands = Array.from({ length: 12 }, () => {
@@ -343,10 +196,26 @@ export function createScene(canvas, area) {
     pot.add(pile)
     return pile
   })
-  const thrown = stack(0, 0, 1, 0, mats, shadow)
-  thrown.userData.update(0)
-  thrown.visible = false
-  scene.add(pot, thrown)
+  scene.add(pot)
+  // A fast table can have several bets in flight at once. Reuse the meshes
+  // and start each throw at the moving paw before releasing it towards the pot.
+  const flights = []
+  const pushTime = 440,
+    release = 105
+  function toss(seat, start, raise) {
+    let flight = flights.find((f) => !f.mesh.visible)
+    if (!flight) {
+      const mesh = stack(0, 0, 1, 0, mats, shadow)
+      flight = { mesh, from: new T.Vector3() }
+      flights.push(flight)
+      scene.add(mesh)
+    }
+    flight.mesh.userData.update(raise ? 2 : 0)
+    flight.mesh.visible = true
+    flight.start = start
+    flight.seat = seat
+    flight.released = false
+  }
   let game,
     layout,
     last = 0,
@@ -354,9 +223,9 @@ export function createScene(canvas, area) {
     pointerX = 0,
     pointerY = 0,
     reduced = false
-  let flight,
-    payout,
+  let payout,
     dealTime,
+    pushes = [],
     flips = []
   let side = import.meta.env.DEV && new URLSearchParams(location.search).get('view') === 'side'
   let w, h, left, top, scale, pixelRatio
@@ -373,49 +242,70 @@ export function createScene(canvas, area) {
     total = area.querySelector('#pot')
   function projectLabels() {
     if (!game || !scale) return
+    const compact = scale < 0.47 && area.closest('.online')
+    const distance = Math.hypot(camera.position.x, camera.position.z)
     position(total, project(point.set(0, 0, -5)))
     const labels = area.querySelector('#players').children
     layout.forEach((p, i) => {
       const { root } = actors[game.players[i].id]
       const at = project(point.copy(root.position))
-      const tag = project(point.set(p.x, p.near ? 17 : 6, p.z))
+      const cameraDepth = (p.x * camera.position.x + p.z * camera.position.z) / distance
+      const flank = cameraDepth < 0 && cameraDepth > -280 && layout.length >= 9
+      const tag = project(point.set(p.x, p.near ? (scale < 0.47 ? 23 : 0) : 6, p.z))
+      // In profile the next player's horns project directly below this chin.
+      // Move the plate beside the chair on short screens and over the rail elsewhere.
+      if (flank) {
+        if (compact) {
+          tag.x = T.MathUtils.clamp(at.x + Math.sign(p.x) * 154 * scale, 41, w - left * 2 - 41)
+          tag.y = at.y + (Math.abs(tag.x - at.x) < 34 ? 22 : 3)
+        } else {
+          tag.x -= Math.sign(p.x) * (side ? 145 : 100) * scale
+          tag.y -= (side ? 37 : 19) * scale
+        }
+      } else if (compact && p.z < 0) {
+        tag.y += 5
+        // Make room for the balance line at the two far corners on a 320px-high screen.
+        if (scale < 0.33 && p.z > -500) tag.x += Math.sign(p.x) * 7
+      } else if (compact && !p.near && p.z > 450) tag.y -= 5
       p.screen = at
       position(labels[i], tag)
       if (p.self) position(pick, at)
     })
   }
   const targets = area.querySelector('#hands').children
-  function updateCards(now) {
-    let moving = false
-    for (let i = 0; i < targets.length; i++) {
-      const hand = hands[i]
-      if (!dirty && !hand.moving) continue
-      hand.moving = hand.pose(now)
-      if (hand.moving) moving = true
-      const box = hand.bounds(project)
-      position(targets[i], box)
-      targets[i].style.width = box.width + 'px'
-      targets[i].style.height = box.height + 'px'
-      // Keep DOM order equal to the fan's depth order, so the top card wins an overlap.
-      box.cards.forEach(({ left, right, top, bottom, points, visible }, j) => {
-        const hit = targets[i].children[j]
-        if (hit.disabled) return
-        hit.hidden = !visible
-        const width = Math.max(1, right - left),
-          height = Math.max(1, bottom - top)
-        hit.style.left = 'calc(50% + ' + ((left + right) / 2 - box.x) + 'px)'
-        hit.style.top = 'calc(50% + ' + ((top + bottom) / 2 - box.y) + 'px)'
-        hit.style.width = width + 'px'
-        hit.style.height = height + 'px'
-        hit.style.clipPath =
-          'polygon(' +
-          points
-            .map((p) => ((p.x - left) / width) * 100 + '% ' + ((p.y - top) / height) * 100 + '%')
-            .join(',') +
-          ')'
-      })
+  const paw = new T.Vector3()
+  function updateCards(now, i, actor, looking) {
+    const hand = hands[i]
+    if (!targets[i] || (!dirty && !hand.moving && !looking)) return false
+    const hold = T.MathUtils.smootherstep(Math.min(looking, 1 - looking), 0, 0.42)
+    if (hold) {
+      if (actor.dragon) actor.dragon.peekGrip.getWorldPosition(paw)
+      else actor.arms[1].localToWorld(paw.set(0, -0.23, 1.2))
     }
-    return moving
+    hand.moving = hand.pose(now, paw, hold) || hold > 0
+    const box = hand.bounds(project)
+    position(targets[i], box)
+    targets[i].style.width = box.width + 'px'
+    targets[i].style.height = box.height + 'px'
+    // Keep DOM order equal to the fan's depth order, so the top card wins an overlap.
+    box.cards.forEach(({ left, right, top, bottom, points, visible }, j) => {
+      const hit = targets[i].children[j]
+      if (hit.disabled) return
+      hit.hidden = !visible
+      const width = Math.max(1, right - left),
+        height = Math.max(1, bottom - top)
+      hit.style.left = 'calc(50% + ' + ((left + right) / 2 - box.x) + 'px)'
+      hit.style.top = 'calc(50% + ' + ((top + bottom) / 2 - box.y) + 'px)'
+      hit.style.width = width + 'px'
+      hit.style.height = height + 'px'
+      hit.style.clipPath =
+        'polygon(' +
+        points
+          .map((p) => ((p.x - left) / width) * 100 + '% ' + ((p.y - top) / height) * 100 + '%')
+          .join(',') +
+        ')'
+    })
+    return hand.moving
   }
   // Frame the whole table inside the safe play area. Perspective and world units
   // stay fixed across aspect ratios. Only the camera and the HUD projection change.
@@ -428,26 +318,7 @@ export function createScene(canvas, area) {
     left = bounds.left - viewport.left
     top = bounds.top - viewport.top
     scale = Math.min(bounds.width / 1750, bounds.height / 836)
-    const distance = 2800,
-      yaw = side ? 0.48 : 0,
-      elevation = side ? 0.34 : 0.485
-    const horizontal = distance * Math.cos(elevation)
-    camera.position.set(
-      horizontal * Math.sin(yaw),
-      distance * Math.sin(elevation),
-      horizontal * Math.cos(yaw),
-    )
-    camera.lookAt(0, 0, 0)
-    camera.fov = (2 * Math.atan(h / (2 * scale * distance)) * 180) / Math.PI
-    camera.setViewOffset(
-      w,
-      h,
-      (w - bounds.width) / 2 - left,
-      (h - bounds.height) / 2 - top - (side ? 0 : 19 * scale),
-      w,
-      h,
-    )
-    camera.updateMatrixWorld()
+    frameTable(camera, w, h, scale, (w - bounds.width) / 2 - left, (h - bounds.height) / 2 - top, side)
     pixelRatio = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2, (touch ? 1600 : 2400) / w, 1920 / h)
     projectLabels()
     invalidate()
@@ -473,23 +344,29 @@ export function createScene(canvas, area) {
         ) ?? -1
     })
   function moveChips(now) {
-    if (flight) {
-      const step = T.MathUtils.clamp((now - flight.start) / 360, 0, 1)
+    for (const flight of flights) {
+      const { mesh, from, seat, start } = flight
+      if (!mesh.visible) continue
+      const step = T.MathUtils.clamp((now - start - release) / (pushTime - release), 0, 1)
+      if (!flight.released) {
+        const actor = actors[game.players[seat].id]
+        if (actor.dragon) actor.dragon.grip.getWorldPosition(from)
+        else actor.arms[0].localToWorld(from.set(0, 0, 1.15))
+        from.y = Math.max(22, from.y - 8)
+        flight.released = step > 0
+      }
       const lift = Math.sin(step * Math.PI)
-      thrown.position.set(
-        flight.from.x * (1 - step),
-        T.MathUtils.lerp(flight.from.y, 30, step) + 90 * lift,
-        T.MathUtils.lerp(flight.from.z, -90, step),
-      )
-      thrown.rotation.z = 0.48 * lift
-      thrown.visible = step < 1
-      if (!thrown.visible) flight = null
+      mesh.position.set(from.x * (1 - step), 0.7, T.MathUtils.lerp(from.z, -97, step))
+      mesh.userData.lift(T.MathUtils.lerp(from.y, 30, step) + 82 * lift)
+      mesh.rotation.z = 0.48 * lift
+      mesh.visible = step < 1
     }
     if (payout) {
       const p = layout[game.winners[0]]
       const step = T.MathUtils.smootherstep(now - payout, 0, 500)
-      pot.position.set(p.cardX * step, 0, (p.cardZ + 65) * step)
-      pot.scale.setScalar(1 - step)
+      pot.position.set(p.x * 0.79 * step, 0, p.z * 0.79 * step)
+      for (const chip of chips) chip.userData.lift(26 * step)
+      pot.scale.setScalar(1 - T.MathUtils.smoothstep(step, 0.55, 1))
       if (step === 1) {
         pot.visible = false
         payout = null
@@ -504,9 +381,7 @@ export function createScene(canvas, area) {
     const t = ambient ? now / 1000 : 0
     last = now
     if (ambient || dirty) animate(t)
-    moveChips(now)
-    let moving = updateCards(now)
-    dirty = false
+    let moving = false
     for (const [i, player] of game.players.entries()) {
       const { id } = player,
         actor = actors[id],
@@ -524,63 +399,83 @@ export function createScene(canvas, area) {
         looking = Math.max(0, now - flips[i]) / 640
         moving = true
       }
-      const pushing = flight?.seat === i ? (now - flight.start) / 360 : 0
+      const pushing =
+        pushes[i] != null && now < pushes[i] + pushTime ? Math.max(0, now - pushes[i]) / pushTime : 0
       const yaw = (pointerX - p.screen.x) * 0.003 * f
       const pitch = 0.27 * d - 0.105 * a + (pointerY - p.screen.y) * 0.004 * f
       if (actor.dragon) {
         actor.dragon.pose(t, looking, Math.max(0, pushing), p.near, yaw, pitch)
-        continue
+      } else {
+        const look = Math.sin(Math.PI * looking),
+          push = Math.sin(Math.PI * pushing)
+        head.rotation.y = (p.near ? -0.48 : 0) + Math.sin(t * 0.96 + id * 11) * 0.09 + yaw
+        head.rotation.x = -0.065 + Math.sin(t * 1.54 + id) * 0.035 + pitch + 0.36 * look
+        head.rotation.z = Math.cos(t * 1.16 + id) * 0.042 + 0.072 * f
+        head.position.y = 0.025 * Math.sin(t * 2.5 + id * 7) + 0.05 * a - 0.09 * d
+        const blink = (t + 1.21 + id * 11.31) % (3.6 + id * 0.127)
+        eyes.scale.y = ambient ? Math.min(1, 0.054 + Math.abs(blink - 0.12) * 13) : 1
+        arms.forEach((arm, j) => {
+          const reach = j ? look : push
+          arm.rotation.x = -0.14 - reach * 0.23
+          arm.rotation.y = j ? -look * 0.22 : push * 0.32
+          arm.scale.z = 1 + (j ? 0.25 * look : 0.5 * push)
+        })
       }
-      const look = Math.sin(Math.PI * looking),
-        push = Math.sin(Math.PI * pushing)
-      head.rotation.y = (p.near ? -0.48 : 0) + Math.sin(t * 0.96 + id * 11) * 0.09 + yaw
-      head.rotation.x = -0.065 + Math.sin(t * 1.54 + id) * 0.035 + pitch + 0.36 * look
-      head.rotation.z = Math.cos(t * 1.16 + id) * 0.042 + 0.072 * f
-      head.position.y = 0.025 * Math.sin(t * 2.5 + id * 7) + 0.05 * a - 0.09 * d
-      const blink = (t + 1.21 + id * 11.31) % (3.6 + id * 0.127)
-      eyes.scale.y = ambient ? Math.min(1, 0.054 + Math.abs(blink - 0.12) * 13) : 1
-      arms.forEach((arm, j) => {
-        arm.rotation.x = -0.1 - look * 0.38 - (j ? push * 0.23 : 0)
-        arm.rotation.y = (j ? -1 : 1) * (look * 0.22 + push * 0.32)
-        arm.scale.z = 1 + 0.25 * look + (j ? 0.5 * push : 0)
-      })
+      if (updateCards(now, i, actor, looking)) moving = true
     }
+    dirty = false
+    moveChips(now)
     // Changing either canvas dimension clears it. Resize only when necessary,
     // in the same frame that draws the replacement image.
     if (canvas.width !== Math.floor(w * pixelRatio) || canvas.height !== Math.floor(h * pixelRatio))
       renderer.setDrawingBufferSize(w, h, pixelRatio)
     renderer.render(scene, camera)
-    if (ambient || moving || flight || payout) requestFrame()
+    if (ambient || moving || flights.some((f) => f.mesh.visible) || payout) requestFrame()
   }
   function show(g, positions, motion, events = []) {
     const now = performance.now()
     const live = motion && !document.hidden && !area.closest('[inert]')
     const fresh = positions !== layout || !live
     if (fresh) {
-      flight = payout = dealTime = null
+      payout = dealTime = null
       flips = []
-      thrown.visible = false
+      pushes = []
+      for (const f of flights) f.mesh.visible = false
       pot.position.set(0, 0, 0)
       pot.scale.setScalar(1)
+      for (const chip of chips) chip.userData.lift(0)
     }
+    // Commands remain immediate. Only wait for the last flying card before
+    // tilting a fan, otherwise a quick look swings it up through the air.
+    const dealtAt = (i) => (dealTime == null ? null : dealTime + i * 11)
+    const readyAt = (i) => (dealTime == null ? now : Math.max(now, dealtAt(i) + dealDuration))
     if (live) {
       for (const e of events) {
         if (e.kind === 'deal') dealTime = now
-        else if (e.kind === 'end') payout = now + (flight ? 360 : 0)
+        else if (e.kind === 'end') payout = readyAt(g.players.length - 1) + 500
         else if (e.amount) {
-          const player = actors[g.players[e.seat].id]
-          const from = player.dragon
-            ? player.dragon.grip.getWorldPosition(new T.Vector3())
-            : player.arms[1].localToWorld(new T.Vector3(0, 0, 1.15))
-          flight = { seat: e.seat, start: now, from }
+          pushes[e.seat] = now
+          toss(e.seat, now, e.kind === 'raise')
         }
-        if (e.kind === 'look') flips[e.seat] = now
+        if (e.kind === 'look') flips[e.seat] = readyAt(e.seat)
+        if (e.kind === 'fold') {
+          flips[e.seat] = null
+          hands[e.seat].gesture('fold', readyAt(e.seat))
+        }
+        if (e.kind === 'duel') {
+          flips[e.seat] = flips[e.other] = null
+          const start = Math.max(readyAt(e.seat), readyAt(e.other))
+          hands[e.seat].gesture('duel', start)
+          hands[e.other].gesture('duel', start)
+          hands[e.loser].gesture('fold', start + 190)
+        }
       }
     }
+    if (positions !== layout) chairs.arrange(positions)
     layout = positions
     reduced = !motion
-    actors.forEach(({ root, seat, blur }) => {
-      root.visible = seat.visible = blur.visible = false
+    actors.forEach(({ root }) => {
+      root.visible = false
     })
     hands.forEach((hand, i) => {
       const p = layout[i],
@@ -588,26 +483,20 @@ export function createScene(canvas, area) {
       if (!p) return hand.set(null)
       const actor = actors[player.id]
       if (player.id === CHENLONG) actor.ready ??= attachChenlong(actor, true, invalidate)
-      const { root, seat, blur } = actor
-      root.visible = seat.visible = blur.visible = true
-      root.position.set(p.x, 98, p.z)
+      const { root } = actor
+      root.visible = true
+      root.position.set(p.x, seatHeight, p.z)
       root.rotation.y = p.yaw
-      root.scale.setScalar(68)
-      seat.position.copy(root.position)
-      seat.rotation.y = p.yaw
-      seat.scale.copy(root.scale)
-      blur.position.set(p.x, floorY + 1, p.z)
-      if (!fresh && g.hands[i]) {
-        // Later individual peeks are private and have no public look event.
-        const peek =
-          player.id === CHENLONG
-            ? p.self &&
-              !g.winners.length &&
-              g.hands[i].some((card, j) => card != null && game.hands[i]?.[j] == null)
-            : !game.hands[i]
-        if (peek) flips[i] = now
-      }
-      hand.set(p, g.hands[i], player.out, dealTime && dealTime + i * 11, fresh ? null : now)
+      root.scale.setScalar(seatScale)
+      // Later individual peeks are private and have no public look event.
+      if (
+        !fresh &&
+        p.self &&
+        !g.winners.length &&
+        g.hands[i]?.some((c, j) => c != null && game.hands[i]?.[j] == null)
+      )
+        flips[i] = readyAt(i)
+      hand.set(p, g.hands[i], player.out && !g.winners.length, dealtAt(i), fresh ? null : readyAt(i))
     })
     game = g
     pot.visible = g.pot > 0 && (!g.winners.length || !!payout)
@@ -621,6 +510,12 @@ export function createScene(canvas, area) {
     portraitView(host, id)
   }
   return { show, preview, fit }
+}
+// The offline thumbnail renderer and both pickers use the same resting pose.
+export function posePortrait(model, id) {
+  model.position.set(0, id === 3 ? -0.14 : 0.025, 0)
+  model.scale.setScalar(id === 3 ? 0.87 : id === CHENLONG ? 0.98 : 1.022)
+  model.rotation.y = 0.22
 }
 // Independent resting poses for the picker, built on demand.
 function turntable() {
@@ -665,7 +560,6 @@ function turntable() {
     if (index !== id) {
       if (model) scene.remove(model)
       index = id
-      rotation = 0.22
       if (!models[id]) {
         const actor = animal(id)
         models[id] = actor.root
@@ -677,8 +571,8 @@ function turntable() {
       model = models[id]
       scene.add(model)
       model.visible = true
-      model.position.set(0, id === 3 ? -0.14 : 0.025, 0)
-      model.scale.setScalar(id === 3 ? 0.87 : id === CHENLONG ? 0.98 : 1.022)
+      posePortrait(model, id)
+      rotation = model.rotation.y
     }
     update()
   }

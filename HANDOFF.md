@@ -4,11 +4,17 @@
 
 ## 新窗口接手 · 真 3D 横屏改造
 
-第 1 阶段样板和补充任务[随时逐张看牌](待修改.md#随时逐张看牌)已完成。单机与联机都可在他人回合看牌，从第一张起按明牌计费。联机支持回合内的音频互动和房主设置下注上限。**第 2 阶段未启动。**
+**2026 年 12 月 24 日 · 第 3 阶段按调整后的范围收尾。** 先看[茶楼全景](assets/3d-stage3/room.jpg)、[当前满桌](assets/3d-stage3/table.jpg)和[第 3 阶段验收记录](真3D横屏改造方案.md#第-3-阶段验收记录)。桌椅、茶楼陈设、灯光、接触阴影、手爪与牌的联动、选角及静态回退图均已更新。辰龙模型保持原样，其余 11 个生肖暂缓建模，继续沿用现有几何造型。
+
+**下一步**　按第 4 阶段在真机核对触控、软键盘、安全区、持续帧率和内存，再做局域网及公网穿透实连。极小横屏的头像与名牌间距、开发侧视的前景遮挡留待后续反馈。暂不继续细调美术。当前浏览器验收使用本机 Chrome、临时内存数据库和断网单文件。
+
+**本次验证**　51 项测试、构建、美术与横屏检查、断网单机、联机重连、静态和 WebGL 2 两种 12 人满桌回归均通过。构建仍有 JS 包超过 720 kB 的提示。运行前先确认 `node -v` 为 26.x。如本机 PowerShell 默认指向 Node.js 14，可在当前窗口执行 `$env:Path = 'D:\nvm\v26.8.2;' + $env:Path` 后再运行 `npm.cmd run solo`。
+
+单机与联机都可在他人回合[随时逐张看牌](待修改.md#随时逐张看牌)，从第一张起按明牌计费。联机支持回合内的音频互动和房主设置下注上限。完整对局与横屏面板见[第 2 阶段验收记录](真3D横屏改造方案.md#第-2-阶段验收记录)。
 
 现有[样板与验收记录](真3D横屏改造方案.md#第-1-阶段验收记录)可供对照。运行 `npm run solo`，按 V 在同一局切换正面与侧面。构建版固定对局镜头。移动端只维护横屏，竖屏提示盖住原生弹窗，单机暂停，联机继续计时。
 
-[辰龙 GLB](assets/chenlong/README.md#游戏接入)已单独接入单机、联机和离线版。牌桌和选角预览共享一次加载，各自使用独立骨骼。其余 11 个生肖仍由 `animal(id)` 绘制。[本人看牌](assets/3d-stage1/chenlong-peek.jpg)和[对面座位](assets/3d-stage1/chenlong-far.jpg)可供对照。
+[辰龙 GLB](assets/chenlong/README.md#游戏接入)已接入单机、联机和离线版。牌桌和选角预览共享一次加载，各自使用独立骨骼。用[逐席截图](assets/3d-stage3/seats.jpg)检查龙角与名牌，用同一局的[看牌](assets/3d-stage3/peek.jpg)、[侧视](assets/3d-stage3/side.jpg)和[跟注](assets/3d-stage3/push.jpg)对照左右爪的位置。
 
 ## 联机维护
 
@@ -44,7 +50,7 @@ npm run dev
 | 单文件分发 | 单独复制 `dist/生肖炸金花.html`，用 Chrome 或 Edge 打开 | 无需启动服务，断网后仍可开局、换角色和结算 |
 | 静态网站 | 保留 `dist/index.html`、`assets/`、同级贴图和许可文件的相对位置，以 HTTP 服务访问 | 页面和静态资源正常加载 |
 
-`dist/`、`node_modules/` 和 `.tmp/` 已忽略。仓库包含运行所需的源码、锁文件及美术资源。每次修改后重新构建，直接编辑构建产物会在下次构建时丢失。可对照[满桌预览](assets/3d-stage1/solo-12-1366-768.jpg)核验布局。
+`dist/`、`node_modules/` 和 `.tmp/` 已忽略。仓库包含运行所需的源码、锁文件及美术资源。每次修改后重新构建，直接编辑构建产物会在下次构建时丢失。可对照[满桌预览](assets/3d-stage3/table.jpg)核验布局。
 
 ## 2. 代码入口与修改位置
 
@@ -54,7 +60,8 @@ npm run dev
 | 改电脑决策或行动速度 | `game.js` 的 `bot`、`main.js` 的 `schedule` | 目前电脑共用概率策略，速度只影响等待时间。暗牌决策不读取手牌强度 |
 | 改生肖造型和配色 | 辰龙见 [src/chenlong.js](src/chenlong.js)，其余生肖见 [src/zodiac.js](src/zodiac.js) 的 `animal(id)` 和材质 | 辰龙头像为 `public/chenlong.webp`，其余生肖沿用 `public/animals.webp` |
 | 改座位、灯光、筹码或预览 | [table-view.js](src/table-view.js) 的 `tableSeats`、`staticSeats` 和 [scene.js](src/scene.js) 的 `createScene`、`turntable` | 检查 `main.js` 的 `placeSeats`、实体牌点击区和静态回退 |
-| 改木楼、窗格、帷幔或灯笼 | [src/room.js](src/room.js) 的 `createRoom`、`animate` | 检查主视角、侧视和静态模式背景 |
+| 改桌椅或接触阴影 | [furniture.js](src/furniture.js) 的 `makeTable`、`makeChairs` 和 [geometry.js](src/geometry.js) 的 `contactShadow` | 同步检查 `table-view.js` 中的地面高度、座位高度和缩放，运行 [圈椅测试](test/furniture.test.js)和[辰龙测试](test/chenlong.test.js) |
+| 改茶楼、月门、茶案、地毯或灯笼 | [src/room.js](src/room.js) 的 `createRoom`、`animate` | 检查主视角、侧视和静态模式背景 |
 | 改按钮、弹窗、动画或音效 | [index.html](index.html)、`main.js`、`style.css`、[src/icons.js](src/icons.js)、[src/sound.js](src/sound.js) | 操作由 `data-cmd` 分发，音效使用 Web Audio 在首次交互后启用 |
 | 改打包流程 | [vite.config.js](vite.config.js)、[scripts/offline.js](scripts/offline.js) | 同时验收网站版本和单文件版本 |
 
@@ -80,15 +87,20 @@ npm run dev
 ## 3. 资源、存储与兼容性
 
 - 对局中房间、桌椅、坐姿生肖、牌和筹码使用同一台透视相机。`scene.js` 的 `fit` 根据画布和 `.table-area` 实际边界取景。名牌、底池和可点击范围由相机投影，操作按钮保留 HTML。只有静态回退沿用 1600 × 940 坐标和网页翻牌。
+- `table-view.js` 的 `tableChanges` 按同局日志增量分发动作。联机首次同步、重连、转屏和切局要清除旧动画。筹码按次复用网格，手牌按座位独立处理比牌与收牌。一次操作可同时触发最后行动和结算，禁止用动画回调改变牌局。
+- [panels.js](src/panels.js) 管理选角、输入框和可见视口。两种模式共用预览入口，横屏弹窗只滚动 `.dialog-content`。联机刷新表单时保留正在编辑的输入框。构建后用 `npm run test:landscape` 检查三人比牌、长昵称、借款焦点、战绩首列、模拟键盘和安全区。
 - `table-view.js` 的 `visibleHands` 统一控制公开范围，`cards.js` 只接收可见牌值，暗牌传 `null`，等待时不建点击区。单机在 `act` 成功后、联机按同局新增日志传入动作。动画只更新画面。
 - 第 1 阶段移动端修复中，`cards.js` 只绘制牌身侧边，正反面由贴图覆盖，避免重复表面争抢深度。`scene.js` 在主指针为触屏时限制渲染像素比至 1.5，降低坐姿模型面数，关闭待机动画。发牌、翻牌、筹码和手部动作结束后停绘。排查频闪时可运行 `npm run test:3d` 检查高像素比下的牌背、牌面、转屏和待机重绘。
 - `public/night.webp` 为窗外远景，`table.webp` 为桌毡与桌沿贴图，`back.svg` 和 `chip.svg` 为牌背和积分图标。`geometry.js` 按材质合并固定部件。关闭动效后，只在画面需要更新时重绘。
-- `animals.webp` 按生肖编号横排 12 张等宽头像。静态回退使用 `room.webp`。旧 `room-tall.webp` 已无运行时引用。模型或房间修改后需另行更新对应图片，构建不会自动生成。
+- `public/animals.webp` 按生肖编号横排 12 张等宽头像，辰龙另有 `chenlong.webp`。静态回退用 `room.webp` 作茶楼背景，用 `board.webp` 单独适配牌桌。旧 `room-tall.webp` 已无运行时引用。
+- 模型、灯光或场景修改后运行 `npm run art:bake` 重新生成这四张 WebP，再运行 `npm run build` 和 `npm run test:art`。出图入口为 [bake-art.js](scripts/bake-art.js) 和 [render-art.js](scripts/render-art.js)，需要本机 Chrome 和 WebGL 2。普通构建会直接复用现有图片。
 - 无 WebGL 2 时，主场景使用静态角色与桌面，仍可打牌，选角界面不提供模型旋转。3D 模式下可用拖动或方向键旋转选角预览。
 - `localStorage` 的 `zodiac.settings.1` 保存人数、单牌概率、生肖、音效、速度和动效。`singleRate` 缺失或无效时使用自然发牌。刷新会重新开局，积分和牌局记录只保存在内存。存储不可用时仍可游玩。若异常设置导致加载失败，可在该页面的开发者工具中仅删除这个键再刷新。
 - 单文件脚本依赖一个 JS 入口和一个 CSS 入口，内嵌 WOFF2、SVG、WebP 和 GLB。新增资源格式、多入口、动态加载或升级 Vite 后，检查资源是否仍全部内嵌。Three.js 与 Ma Shan Zheng 字体许可随构建写入 `dist/LICENSES.txt` 和离线 HTML。
 
 ## 4. 回归验收
+
+构建后运行 `npm run test:art` 检查辰龙在 12 个座位的显示、GLB 复用、离线回退贴图和两种模式下的满桌排版。追加 `-- --screenshots` 更新 [第 3 阶段截图](assets/3d-stage3)中的满桌、逐席、选角、断网回退与两种联机图。开发视角和动作截图单独采集。
 
 `npm test` 运行 Node 内置测试，含 2～12 人每种人数 120 局，共 1,320 局模拟，以及 22,100 种三张牌组合的牌型计数。测试同时检查明注三档、闷注触发涨价、比牌费用、余额边界、超过十轮仍可继续行动及单人结算。构建后运行 `npm run test:3d` 验证离线单文件、牌面像素、横屏投影、竖屏暂停及联机。`npm run test:browser` 默认测试联机静态回退，可追加 `-- --webgl --full` 验证 WebGL 2 满桌。
 

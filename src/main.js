@@ -1,7 +1,7 @@
 import './font.css'
 import './style.css'
 import { createScene } from './scene.js'
-import { staticSeats, tableSeats, visibleHands } from './table-view.js'
+import { staticSeats, tableSeats, visibleHands, tableChanges } from './table-view.js'
 import { names } from './zodiac.js'
 import {
   start,
@@ -28,6 +28,7 @@ import { unlock, sound, stopClip } from './sound.js'
 import { clips } from './interactions.js'
 import { createOnline, waitingGame, intermission } from './online.js'
 import { label } from './identity.js'
+import { picker, previewAnimal, fitDialogs } from './panels.js'
 
 const $ = (s) => document.querySelector(s)
 const pad = (n) => String(n).padStart(2, '0')
@@ -55,6 +56,7 @@ const play = (type) => {
   if (prefs.sound) sound(type)
 }
 const scene = createScene($('#scene'), $('.table-area'))
+const fitDialog = fitDialogs()
 const dialog = $('#dialog'),
   pop = $('#popover')
 const revealedOpponents = new Set()
@@ -99,7 +101,10 @@ function controls() {
           document.fullscreenElement ? 'shrink' : 'expand',
         )
       : '')
-  $('#game').classList.toggle('still', !prefs.motion)
+  const game = $('#game')
+  const still = fast || !prefs.motion
+  if (still && !game.classList.contains('still')) finishEffects()
+  game.classList.toggle('still', still)
 }
 function say(message, delay = 1800) {
   const t = $('#toast')
@@ -131,11 +136,8 @@ function describe(e) {
 }
 function syncTable(state, previous, resuming) {
   const next = state.game ?? waitingGame(state)
-  const fresh = !g || next.waiting || g.waiting || state.handId !== previous?.handId || g.seat !== next.seat
   const effects = !resuming && !vertical.matches && !document.hidden
-  const events = !fresh && effects ? next.log.slice(g.log.length) : []
-  const dealLive =
-    effects && fresh && previous && previous.handId !== state.handId && !next.waiting && next.log.length === 1
+  const { fresh, events } = tableChanges(previous, state, effects)
   const oldHand = g?.players[g.seat]?.hand
   const newHand = next.players[next.seat]?.hand
   if (
@@ -147,15 +149,18 @@ function syncTable(state, previous, resuming) {
   )
     play('look')
   g = next
-  if (fresh || resuming || !myTurn() || (!oldHand && newHand)) closePop()
+  const choicesChanged =
+    !pop.hidden &&
+    (events.some((e) => e.kind === 'fold') ||
+      previous?.game?.players[g.seat]?.bank !== g.players[g.seat]?.bank)
+  if (fresh || resuming || !myTurn() || (!oldHand && newHand) || choicesChanged) closePop()
   if (fresh || g.winners.length) auto = false
   if (fresh && !g.waiting && !g.winners.length) {
     if (dialog.open) dialog.close()
     $('#toast').classList.remove('show')
-    if (dealLive) play('deal')
   }
   controls()
-  if (fresh || resuming) placeSeats(dealLive ? g.log : [])
+  if (fresh || resuming) placeSeats(events)
   else render(events)
   for (const e of events) {
     if (e.kind === 'end') {
@@ -164,17 +169,30 @@ function syncTable(state, previous, resuming) {
     }
     play(e.kind)
     if (e.kind === 'duel') say(describe(e))
-    if (e.amount && prefs.motion && !scene) tossCoin(e.seat)
+    if (e.amount && e.seat != null && prefs.motion && !scene) tossCoin(e.seat)
   }
   if (fresh || resuming || g.turn !== previous?.game?.turn) schedule()
 }
 const vertical = matchMedia('(orientation: portrait)')
 const rotate = $('#rotate')
 rotate.addEventListener('cancel', (e) => e.preventDefault())
+function finishEffects() {
+  $('#hands').classList.remove('dealing')
+  document.querySelectorAll('.flying').forEach((el) => el.remove())
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || !g) return
+  closePop()
+  finishEffects()
+  if (scene) render()
+})
 function orientation() {
   $('#game').inert = vertical.matches
   if (vertical.matches) {
     clearTimeout(timer)
+    $('#toast').classList.remove('show')
+    finishEffects()
+    closePop()
     rotate.querySelector('p').textContent = online ? '联机牌局计时继续' : '单机牌局已暂停'
     if (!rotate.open) rotate.showModal()
   } else {
@@ -204,6 +222,11 @@ function deal(reset) {
 }
 function placeSeats(events) {
   const me = mySeat()
+  finishEffects()
+  $('#hands').classList.toggle(
+    'dealing',
+    !scene && prefs.motion && !vertical.matches && events[0]?.kind === 'deal',
+  )
   layout = (scene ? tableSeats : staticSeats)(g.players.length, me)
   $('#hands').innerHTML = g.waiting
     ? ''
@@ -302,7 +325,7 @@ function render(events = []) {
   let limitLabel = ''
   if (online?.state.phase === 'between') limitLabel = '下局封顶 ' + num(online.state.stakeLimit)
   if (online?.state.phase === 'playing') limitLabel = '明注封顶 ' + num(g.stakeLimit)
-  $('#round').innerHTML = round + (limitLabel ? '<i></i>' + limitLabel : '')
+  $('#round').innerHTML = round + (limitLabel ? '<span class="limit"><i></i>' + limitLabel + '</span>' : '')
   $('#pot').innerHTML = g.waiting
     ? '<div class="pot-label">生肖牌桌</div><b>' + g.players.length + ' / 12</b>'
     : '<div class="pot-label">底 池</div><b>' +
@@ -328,7 +351,10 @@ function render(events = []) {
         p.out ||
         (winner ? '胜' : active ? (self ? '轮到你了' : '思考中') : !over && !self && p.seen ? '已看牌' : '')
       const status =
-        !over && last?.seat === i && last.amount && !p.out ? labels[last.kind] + ' ' + last.amount : tag
+        !over && last?.seat === i && last.amount && !p.out ? labels[last.kind] + ' ' + num(last.amount) : tag
+      const balance =
+        online && over ? online.state.people.find((row) => row.playerId === p.playerId).bank : p.bank
+      const bank = num(balance)
       const offset = scene ? '' : 'left:' + (cardX - x) / 16 + 'cqw;top:' + (cardY - y) / 9.4 + 'cqh'
       return (
         '<div class="seat ' +
@@ -342,18 +368,18 @@ function render(events = []) {
         (scene ? '' : pos(x, y)) +
         '">' +
         (!scene ? portrait(p.id, 'sprite') : '') +
-        '<div class="plate">' +
-        (i === g.dealer ? '<div class="dealer">庄</div>' : '') +
+        `<button class="plate" data-seat="${i}" title="${seated(i)} · ${bank} 分">` +
+        (i === g.dealer ? '<span class="dealer">庄</span>' : '') +
         (online
-          ? `<div class="name" title="${label(p)}"><span>${p.name}</span>（${names[p.id]}）${!p.bot && !p.online && !g.waiting && !over ? '<em>离线</em>' : ''}`
-          : '<div class="name">' + seated(i)) +
+          ? `<span class="name"><span>${p.name}</span>（${names[p.id]}）${!p.bot && !p.online && !g.waiting && !over ? '<em>离线</em>' : ''}`
+          : '<span class="name">' + seated(i)) +
         (self ? ' <em>我</em>' : '') +
-        '</div><div class="bank">' +
+        '</span><span class="bank">' +
         coin +
-        num(online && over ? online.state.people.find((row) => row.playerId === p.playerId).bank : p.bank) +
-        '</div>' +
-        (self && tag ? '<div class="tag">' + tag + '</div>' : '') +
-        '</div>' +
+        (bank.length > 13 ? '约' + num(Math.round(balance / 1e8)) + '亿' : bank) +
+        '</span>' +
+        (self && tag ? '<span class="tag">' + tag + '</span>' : '') +
+        '</button>' +
         (!self && status ? '<div class="tag" style="' + offset + '">' + status + '</div>' : '') +
         '</div>'
       )
@@ -503,6 +529,7 @@ function closePop() {
   pop.innerHTML = ''
 }
 function chooseAction(kind) {
+  $('#toast').classList.remove('show')
   if (!pop.hidden && pop.dataset.kind === kind) {
     closePop()
     return
@@ -543,7 +570,7 @@ function chooseAction(kind) {
     .join('')
   pop.innerHTML =
     '<div class="choice-line">' +
-    (raising ? '选择加注金额' : '选择比牌对手 · 消耗 ' + price(g, mySeat())) +
+    (raising ? '选择加注金额' : '点名牌或下方对手 · 消耗 ' + num(price(g, mySeat()))) +
     tool('cancel', '取消', 'close') +
     '</div><div class="choices">' +
     buttons +
@@ -584,9 +611,7 @@ function modal(type) {
       '<input id="single-rate" type="range" min="0" max="100" step="1" aria-describedby="rate-hint">' +
       '<p id="rate-hint">数值越低，三张散牌越少。下局起全桌生效。</p>' +
       '<div class="setting">我的生肖</div><div class="animals">' +
-      names
-        .map((n, i) => `<button data-animal="${i}">${portrait(i)}${n}</button>`)
-        .join('') +
+      names.map((n, i) => `<button data-animal="${i}">${portrait(i)}${n}</button>`).join('') +
       '</div>' +
       '<div class="setting">电脑速度<div class="speeds">' +
       [1, 2, 4]
@@ -594,8 +619,7 @@ function modal(type) {
         .join('') +
       '</div></div><label class="setting">动态效果<input type="checkbox" id="motion" ' +
       (draft.motion ? 'checked' : '') +
-      '></label>' +
-      '<p id="changes"></p><button class="confirm" data-cmd="save">完成</button>'
+      '></label>'
   } else if (type === 'rules') {
     title = '炸金花玩法'
     body = rules()
@@ -609,19 +633,18 @@ function modal(type) {
         .join('') +
       '</div>'
   }
-  const preview = type === 'settings' && scene
-  dialog.classList.toggle('has-preview', !!preview)
-  if (preview)
-    body =
-      '<div class="settings-layout"><div class="preview"><div id="model"></div><div><h2 id="selected"></h2>左右拖动旋转</div></div><div class="options">' +
-      body +
-      '</div></div>'
+  const settings = type === 'settings'
+  dialog.classList.toggle('has-preview', settings)
   dialog.innerHTML =
     '<div class="dialog-box"><div class="dialog-title">' +
     title +
     tool('close', '关闭', 'close') +
+    '</div><div class="dialog-content">' +
+    (settings ? picker(body) : body) +
     '</div>' +
-    body +
+    (settings
+      ? '<div class="dialog-actions"><p id="changes"></p><button class="confirm" data-cmd="save">完成</button></div>'
+      : '') +
     '</div>'
   dialog.setAttribute('aria-label', title)
   if (type === 'settings') updateSettings()
@@ -640,10 +663,7 @@ function updateSettings() {
   draft.count = Number($('#count').value)
   draft.motion = $('#motion').checked
   updateSingleRate()
-  if (scene) {
-    scene.preview($('#model'), draft.hero)
-    $('#selected').textContent = names[draft.hero]
-  }
+  previewAnimal(dialog, scene?.preview, draft.hero)
   $('#total').textContent = '你 ＋ ' + (draft.count - 1) + ' 位电脑对手 · ' + draft.count + ' 人'
   dialog
     .querySelectorAll('[data-animal]')
@@ -750,12 +770,21 @@ document.addEventListener('click', (e) => {
   if (!online && cmd === 'next' && g.winners.length) deal(false)
   if (!online && cmd === 'skip' && g.players[0].out) {
     fast = true
+    controls()
     render()
     schedule()
   }
   if (myTurn() && ['raise', 'duel'].includes(cmd)) chooseAction(cmd)
   if (cmd === 'look') peek()
   if (myTurn() && ['fold', 'call'].includes(cmd)) take(cmd)
+})
+$('#players').addEventListener('click', (e) => {
+  const plate = e.target.closest('[data-seat]')
+  if (!plate || vertical.matches) return
+  const seat = Number(plate.dataset.seat)
+  if (!pop.hidden && pop.dataset.kind === 'duel' && myTurn() && seat !== mySeat() && !g.players[seat].out)
+    return take('duel', seat)
+  say(plate.title, 2400)
 })
 $('#hands').addEventListener('click', (e) => {
   const button = e.target.closest('[data-card]:enabled')
@@ -781,7 +810,7 @@ $('#sparks').innerHTML = Array.from(
 $('#game').classList.add(scene ? 'depth' : 'fallback')
 if ($('meta[name="zjh-online"]') && !new URLSearchParams(location.search).has('solo')) {
   scene?.show({ players: [], hands: [], winners: [], turn: -1, pot: 0 }, [], prefs.motion)
-  online = createOnline({ update: syncTable, say, prefs, save })
+  online = createOnline({ update: syncTable, say, prefs, save, preview: scene?.preview, fitDialog })
   $('#net-dialog').addEventListener('close', schedule)
 } else deal(true)
 // A server update can open a native dialog while the phone is upright. Keep the

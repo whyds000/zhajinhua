@@ -9,6 +9,9 @@
     "solo": "vite --host 127.0.0.1",
     "test": "node --test test/*.test.js",
     "test:browser": "node scripts/check-online.js",
+    "test:landscape": "node scripts/check-landscape.js",
+    "art:bake": "node scripts/bake-art.js",
+    "test:art": "node scripts/check-art.js",
     "test:3d": "node scripts/check-3d.js && node scripts/check-online.js --webgl",
     "build": "vite build && node scripts/offline.js",
     "preview": "vite preview --host 127.0.0.1"

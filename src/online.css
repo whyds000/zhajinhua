@@ -19,29 +19,22 @@
   display: none;
 }
 #net-bar {
-  left: 1.85vw;
-  top: 16dvh;
+  left: max(2vw, var(--safe));
+  bottom: calc(var(--bottom) + var(--safe-bottom) + 1dvh);
   padding: 0 0.28em;
   font-size: min(1vw, 1.82dvh);
 }
 #net-bar button {
   padding: 0.62em 0.46em;
+  min-width: 44px;
+  min-height: 44px;
 }
 #net-bar button + button {
   border-left: 1px solid #d9a75c40;
 }
 #net-bar [data-cmd='interaction'] {
-  position: relative;
   font-weight: 700;
-  min-width: 44px;
   color: #ffce6c;
-}
-#net-bar [data-cmd='interaction']::before {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto;
-  height: 44px;
-  translate: 0 -50%;
 }
 #net-bar [data-cmd='interaction']:disabled {
   opacity: 0.52;
@@ -52,8 +45,8 @@
   font-size: clamp(12px, 1em, 3.75dvh);
   width: min(24em, 50vw);
   padding: 0.75em 1em;
-  bottom: calc(100% + 3.5em);
-  max-height: calc(100dvh - 100% - 4em - env(safe-area-inset-top));
+  bottom: calc(100% + 54px);
+  max-height: calc(100dvh - 100% - 62px - var(--safe-top));
 }
 #popover[data-kind='interaction'] .choices {
   grid-template-columns: repeat(3, 1fr);
@@ -65,15 +58,12 @@
   color: white;
 }
 #table-state {
-  left: 50%;
-  translate: -50% -50%;
-  top: calc(50% - min(16.5dvh, 11.39vw));
+  left: calc(50% + min(8vw, 16dvh));
+  bottom: calc(var(--bottom) + var(--safe-bottom) + 1dvh);
   padding: 0.45em 0.9em;
-  max-width: min(23vw, 42dvh);
+  max-width: min(31vw, 57dvh);
   font-size: min(0.98vw, 1.8dvh);
   overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
   z-index: 1;
 }
 .online .name {
@@ -81,7 +71,7 @@
   gap: 0.05em;
 }
 .online .name span {
-  max-width: 5em;
+  max-width: 4em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -100,11 +90,13 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.online #popover[data-kind='raise'] {
+.online #popover:is([data-kind='duel'], [data-kind='raise']) {
   right: max(2vw, var(--safe));
-  width: min(22em, 35vw);
-  padding-inline: 0.85em;
+  width: min(26em, 35vw);
+  padding: 0.7em;
   font-size: max(12px, 1em);
+  bottom: calc(100% + 40px);
+  max-height: calc(100dvh - 100% - var(--safe-top) - 48px);
 }
 .online #popover[data-kind='raise'] small {
   display: inline-block;
@@ -137,7 +129,9 @@
   overflow-wrap: anywhere;
 }
 .online #toast {
-  max-width: 65%;
+  max-width: 75%;
+  width: max-content;
+  overflow-wrap: anywhere;
   white-space: normal;
   text-align: center;
   top: 23%;
@@ -145,9 +139,20 @@
 }
 #net-dialog {
   width: min(33em, 94vw);
-  max-height: 91dvh;
   user-select: text;
   font-size: clamp(14px, 1.05vw, 18px);
+}
+#net-dialog.has-preview {
+  width: min(53em, 94vw);
+}
+#net-dialog .options label {
+  margin-top: 0;
+}
+#net-dialog .options h3 {
+  margin: 0 0 0.35em;
+}
+#net-dialog .options p {
+  margin: 0.5em 0 0;
 }
 #net-dialog.wide {
   width: min(62em, 95vw);
@@ -178,8 +183,10 @@
   color: #ffda92;
   white-space: nowrap;
 }
-#net-dialog #stake-limit,
-#net-dialog [data-net='stakeLimit'] {
+#net-dialog input,
+#net-dialog select,
+#net-dialog button,
+#net-dialog summary {
   min-height: 44px;
 }
 #net-dialog label {
@@ -213,24 +220,21 @@
   opacity: 0.28;
   filter: grayscale(1);
 }
-#net-dialog .animals {
-  margin-bottom: 1em;
-}
 #net-dialog .animals button[aria-pressed='true'] {
   box-shadow: 0 0 0.6em #ffb35152;
 }
 #net-dialog .solo-link {
-  width: 100%;
   color: #e3c694;
-  margin: 1em 0 0;
   padding: 0.42em;
 }
 #net-dialog .dialog-title button {
   margin-left: auto;
 }
 #net-clock {
-  max-width: 50%;
-  font: 400 0.46em/1.4 system-ui;
+  max-width: 58%;
+  font: 400 max(12px, 0.48em)/1.4 system-ui;
+  text-align: right;
+  overflow-wrap: anywhere;
   color: #ededcf;
   margin-left: auto;
 }
@@ -238,9 +242,10 @@
   background: #583223;
   color: #fff1c1;
   padding: 0.65em;
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  flex: none;
+  max-height: 24%;
+  overflow: auto;
+  overflow-wrap: anywhere;
   border-radius: 0.42em;
 }
 .net-line {
@@ -256,6 +261,7 @@
   flex-basis: 11em !important;
 }
 .net-line span {
+  overflow-wrap: anywhere;
   flex: 1;
   font-size: 0.95em;
 }
@@ -298,9 +304,10 @@
   position: sticky;
   left: 0;
   background: #192337;
-  max-width: 40vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: min(12em, 30vw);
+  max-width: 32vw;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 #net-dialog strong {
   color: #7ee2bc;
@@ -312,53 +319,199 @@
   cursor: pointer;
   padding: 0.65em 0;
 }
-.online .name {
-  pointer-events: auto;
-  cursor: help;
-}
-.online .seat:has(.name:hover) {
-  z-index: 2;
-}
-.online .plate .name:hover span {
-  max-width: none;
-}
 .depth.online .plate {
   min-width: 6.4em;
-}
-.depth.online .name span {
-  max-width: 4em;
-}
-.depth #net-bar,
-.depth #table-state {
-  top: auto;
-  bottom: calc(var(--bottom) + env(safe-area-inset-bottom) + 1dvh);
-}
-.depth #net-bar {
-  left: max(2vw, var(--safe));
-}
-.depth #table-state:not([hidden]) {
-  display: flex;
-  left: calc(50% + min(10vw, 20dvh));
-  translate: -50% 0;
-  max-width: min(31vw, 57dvh);
 }
 #table-state span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.desk-layout,
+.funds-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.8em;
+}
+.desk-layout > div + div {
+  border-left: 1px solid #faca8026;
+  padding-left: 1.3em;
+}
+#net-dialog .funds-layout section {
+  border-top: none;
+  margin-top: 0;
+}
+.funds-layout section:only-child {
+  grid-column: 1 / -1;
+}
+#net-dialog section:first-child h3,
+#net-dialog .funds-layout h3 {
+  margin-top: 0.35em;
+}
+#net-dialog .funds-layout + section {
+  border-top: 1px solid #faca8026;
+  margin-top: 0.7em;
+}
+#net-dialog summary {
+  overflow-wrap: anywhere;
+}
 @media (max-height: 560px), (max-width: 960px) {
+  .online .brand {
+    width: min(26vw, 46dvh);
+  }
+  .online #round {
+    flex-wrap: wrap;
+    row-gap: 0;
+    line-height: 1.35;
+  }
+  .online .limit {
+    flex-basis: 100%;
+  }
+  .online #round .limit i {
+    display: none;
+  }
+  .online .table-area {
+    top: calc(var(--safe-top) + 34px);
+  }
+  .fallback.online .table-area {
+    top: calc(var(--safe-top) + 44px);
+    height: auto;
+    width: min(calc(100% - 2 * var(--safe)), 168dvh);
+  }
+  .fallback.online .seat:not(.self) .sprite {
+    width: min(10.48cqw, 21cqh);
+  }
+  .online #net-bar {
+    top: max(1dvh, var(--safe-top));
+    bottom: auto;
+    left: 50%;
+    translate: -50% 0;
+  }
+  .online #table-state {
+    bottom: calc(var(--bottom) + var(--safe-bottom) + 2px);
+    padding: 0.3em 0.6em;
+    max-width: min(36vw, 100% - 50% - min(8vw, 16dvh) - var(--safe));
+  }
+  .online .name span {
+    max-width: 2.7em;
+  }
+  .online .seat .plate {
+    gap: 0;
+    padding: 0.13em 0.25em;
+  }
+  .fallback.online .seat {
+    font-size: max(9px, 1.08cqw);
+  }
+  .fallback.online .plate {
+    min-width: 0;
+  }
+  .desk-layout,
+  .funds-layout {
+    gap: 0.9em;
+  }
+  .desk-layout > div + div {
+    padding-left: 0.9em;
+  }
+  .net-btn {
+    padding: 0.5em 0.65em;
+  }
+  #net-dialog label {
+    margin: 0.4em 0;
+  }
+  #net-dialog .net-line {
+    margin: 0.4em 0;
+    gap: 0.35em;
+  }
+  #net-dialog p {
+    line-height: 1.5;
+  }
+  #net-dialog .limit-hint {
+    margin-bottom: 0;
+  }
   #net-bar,
   #table-state {
     font-size: max(10px, 1.35vw);
-  }
-  .fallback #net-bar {
-    top: 18dvh;
   }
   #net-dialog input,
   #net-dialog select {
     font-size: 16px;
   }
-  .online .name span {
-    max-width: 3em;
+}
+@media (max-width: 740px) {
+  .online #popover:is([data-kind='duel'], [data-kind='raise']) .choices {
+    grid-template-columns: 1fr;
   }
+  .funds-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .online .action .large-bet {
+    font-size: 0.69em;
+  }
+  .online .action:has(b) {
+    letter-spacing: 0;
+  }
+  .depth.online .seat .plate {
+    font-size: 0.9em;
+  }
+  .depth.online .self .plate {
+    font-size: 1em;
+  }
+}
+@media (max-width: 640px) {
+  .online nav {
+    gap: 0;
+  }
+  .online nav [data-cmd='settings'] {
+    display: none;
+  }
+  .online #round {
+    letter-spacing: 0;
+  }
+  .online .brand {
+    width: 28vw;
+  }
+  .online #table-state {
+    padding-block: 0.08em;
+  }
+  .depth.online #pot b {
+    font-size: 19px;
+  }
+  .depth.online .pot-info {
+    font-size: 9px;
+  }
+}
+[data-short-view] #net-dialog .dialog-title {
+  font-size: 1.15em;
+  min-height: 0;
+}
+[data-short-view] #net-dialog[data-page='join'] .dialog-title,
+[data-short-view] #net-dialog .preview {
+  display: none;
+}
+[data-short-view] .settings-layout {
+  display: block;
+}
+[data-short-view] #net-dialog .dialog-content {
+  padding-block: 2px;
+}
+[data-short-view] #net-dialog .dialog-actions {
+  padding-block: 2px;
+  grid-area: 3 / 2;
+}
+[data-short-view] #net-dialog:not([data-page='join']) .dialog-box:has(.dialog-actions) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: 1em;
+}
+[data-short-view] #net-dialog .dialog-box:has(.dialog-actions) .dialog-title {
+  grid-area: 3 / 1;
+  border: 0;
+}
+[data-short-view] #net-dialog :is(#net-warn, .dialog-content) {
+  grid-column: 1 / -1;
+}
+[data-short-view] #net-dialog #net-warn:not(:empty) {
+  font-size: 0.9em;
+  max-height: 2.1em;
+  padding: 0.25em;
 }

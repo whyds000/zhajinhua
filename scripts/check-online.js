@@ -61,6 +61,7 @@ async function visit(animal, mobile = false) {
       }
     }
   }, webgl)
+  const dragon = webgl && animal === 4 ? page.waitForResponse((r) => r.url().endsWith('.glb')) : null
   await page.goto('http://127.0.0.1:' + app.http.address().port + '/')
   await page.fill('#nickname', '小林')
   assert.equal(await page.locator('#game.fallback').count(), Number(!webgl))
@@ -68,7 +69,6 @@ async function visit(animal, mobile = false) {
     await rotate(page, '#net-dialog')
     assert.equal(await page.inputValue('#nickname'), '小林')
   }
-  const dragon = webgl && animal === 4 ? page.waitForResponse((r) => r.url().endsWith('.glb')) : null
   await page.click(`[data-net="animal"][data-id="${animal}"]`)
   await click(page, 'join')
   await page.waitForSelector('#net-bar')
@@ -169,10 +169,35 @@ try {
   assert.match(await b.innerText('.self .name'), /寅虎/)
   assert.equal(await a.locator('.revealed').count(), 0)
   const cards = await b.getAttribute('.mine', 'aria-label')
+  // Enable motion for the reconnect itself. Idle touch tables must draw the
+  // restored frame once, without replaying a deal or the previous peek.
+  await click(b, 'desk')
+  await click(b, 'motion')
+  await click(b, 'close')
+  await b.waitForSelector('#game:not(.still)')
+  if (webgl)
+    await b.evaluate(() => {
+      const gl = document.querySelector('#scene').getContext('webgl2')
+      const clear = gl.clear.bind(gl)
+      window.restoredFrames = 0
+      gl.clear = (mask) => {
+        if (document.querySelector('#table-state').textContent.includes('轮到你')) window.restoredFrames++
+        clear(mask)
+      }
+    })
   await b.evaluate(() => window.tableSocket.close())
   await b.locator('#table-state', { hasText: '断线重连中' }).waitFor()
+  if (webgl)
+    await b.evaluate(() => {
+      window.restoredFrames = 0
+    })
   await b.locator('#table-state', { hasText: '轮到你' }).waitFor()
   await b.waitForSelector('.mine [data-card="1"].shown')
+  if (webgl) {
+    await b.waitForFunction(() => window.restoredFrames > 0)
+    await b.waitForTimeout(380)
+    assert.equal(await b.evaluate(() => window.restoredFrames), 1)
+  } else assert.equal(await b.locator('#hands.dealing').count(), 0)
   assert.equal(await b.getAttribute('.mine', 'aria-label'), cards)
   await b.reload()
   await b.waitForSelector('.mine [data-card="1"].shown')

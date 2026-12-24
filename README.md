@@ -6,9 +6,11 @@
 
 手机请横屏游玩。竖屏时单机会暂停，联机继续计时，转回横屏即可恢复。点已翻开的牌可放大查看已知点数和花色，三张全开后显示牌型。
 
-![十二生肖满桌实机画面](assets/3d-stage1/solo-12-1366-768.jpg)
+点名牌可查看完整昵称、生肖和余额。第二轮起，点「比牌」再点高亮的对手名牌即可发起比牌，也可从列表中选择。联机入桌和单机设置都能左右拖动生肖模型预览，静态模式显示头像。
 
-[逐张看牌](assets/3d-stage1/peek-844-390.jpg) · [联机互动](assets/3d-stage1/interaction-844-390.jpg) · [横屏样板与验收记录](真3D横屏改造方案.md#第-1-阶段验收记录)
+![茶楼十二人满桌，辰龙翻开中间一张牌](assets/3d-stage3/table.jpg)
+
+[茶楼全景](assets/3d-stage3/room.jpg) · [逐张看牌](assets/3d-stage3/peek.jpg) · [联机满桌](assets/3d-stage3/online.jpg) · [选角预览](assets/3d-stage3/picker.jpg) · [静态回退](assets/3d-stage3/fallback.jpg) · [第三阶段验收记录](真3D横屏改造方案.md#第-3-阶段验收记录)
 
 ## 联机游玩
 
@@ -107,11 +109,15 @@ SQLite 默认保存在 `.data/table.sqlite`，也可用 `TABLE_DB` 设置静态�
 
 `npm run test:3d` 验证 WebGL 2 联机与断网单文件。`npm run test:browser -- --webgl --full` 验证 12 个独立会话的 WebGL 2 满桌发牌。
 
+`npm run test:landscape` 验证三人比牌、结算和换局，并在浏览器中模拟小屏触控、软键盘与安全区。
+
+`npm run test:art` 检查辰龙逐席显示、模型复用、离线静态图与满桌遮挡。修改场景、灯光或模型后，可在构建前用 `npm run art:bake` 重新生成房间、牌桌和头像贴图。两条命令均使用本机 Chrome。
+
 - src/game.js 负责洗牌、牌型比较、轮次、结算和电脑行动。
 - server/index.js、service.js、table.js、database.js 分别负责 HTTP 入口、WebSocket 连接、单桌规则和 SQLite 持久化。
 - src/network.js 负责联机连接，src/online.js 负责入桌、资金和战绩面板。`npm run solo` 和 `npm run preview` 可独立调试单机。
-- src/zodiac.js 和 src/scene.js 负责生肖模型、座椅、灯光、双龙纹牌桌、筹码和选角预览。
-- src/room.js 和 src/cards.js 将木楼、灯笼和实体牌加入同一透视场景。src/table-view.js 负责座位映射与可见牌面，静态回退沿用横屏预渲染背景。
+- src/chenlong.js 接入辰龙骨骼模型，其他 11 个生肖使用 src/zodiac.js 中的现有几何造型。src/scene.js 负责镜头、灯光、动作、筹码与选角预览。
+- src/furniture.js 创建双龙纹牌桌和圈椅，src/room.js 创建茶楼与陈设。src/cards.js 管理实体牌，src/table-view.js 负责座位映射与可见牌面。
 - src/main.js、src/style.css 和 src/sound.js 负责交互、排版和音效。
 - scripts/offline.js 把 Vite 产物打包为单个 HTML 文件。第三方许可随文件嵌入，同时输出到 dist/LICENSES.txt。
 

@@ -5,6 +5,7 @@ import { connectTable } from './network.js'
 import { ANTE, STAKE_STEP, MAX_STAKE_LIMIT, validStakeLimit } from './game.js'
 import { clips } from './interactions.js'
 import { playClip, stopClip } from './sound.js'
+import { picker, previewAnimal, refreshDialog } from './panels.js'
 
 const $ = (selector) => document.querySelector(selector)
 const num = (n) => n.toLocaleString('en-US')
@@ -94,18 +95,20 @@ function profile(name, animal, taken, joining) {
   const full = taken.length >= 12
   if (!full && (animal == null || taken.includes(animal)))
     animal = names.findIndex((_, i) => !taken.includes(i))
-  return `<label>用户名<input id="nickname" type="text" maxlength="10" placeholder="输入 1～10 个字" autocomplete="nickname" required value="${name ?? ''}"></label>
+  return picker(
+    `<label>用户名<input id="nickname" type="text" maxlength="10" placeholder="输入 1～10 个字" autocomplete="nickname" required value="${name ?? ''}"></label>
     <h3>我的生肖</h3><div class="animals">${names
       .map(
         (n, i) =>
           `<button type="button" data-net="animal" data-id="${i}" aria-pressed="${animal === i}" ${!full && taken.includes(i) ? 'disabled' : ''}>${portrait(i)}${n}</button>`,
       )
       .join('')}</div>
-    <p>${full ? '本桌已满，先旁观等候空位。入座时若生肖已被占用将自动分配。' : joining ? '同桌共用一副牌，开局后加入将先旁观。' : '更换生肖和用户名不会改变积分或欠款。'}</p>
-    ${button(joining ? 'join' : 'save-profile', joining ? '进入牌桌' : '保存身份', 'confirm')}`
+    <p>${full ? '本桌已满，先旁观等候空位。入座时若生肖已被占用将自动分配。' : joining ? '同桌共用一副牌，开局后加入将先旁观。' : '更换生肖和用户名不会改变积分或欠款。'}</p>`,
+    true,
+  )
 }
 
-export function createOnline({ update, say, prefs, save }) {
+export function createOnline({ update, say, prefs, save, preview, fitDialog }) {
   const root = $('#game')
   root.classList.add('online')
   root.insertAdjacentHTML(
@@ -218,7 +221,8 @@ export function createOnline({ update, say, prefs, save }) {
     if (s.phase === 'finished' && previous?.phase !== 'finished') open('report')
     else if (previous?.phase === 'finished' && s.phase !== 'finished' && tab === 'report') close()
     else if (s.phase === 'lobby' && !previous && host()) open('desk')
-    else if (modal.open && ['desk', 'funds'].includes(tab)) draw(previous?.phase === s.phase)
+    else if (modal.open && ['desk', 'funds'].includes(tab))
+      draw(tab === 'funds' || previous?.phase === s.phase)
     else if (modal.open && tab === 'report' && selectedReport?.key === 0) network.send({ type: 'report' })
   }
   function clock() {
@@ -263,7 +267,7 @@ export function createOnline({ update, say, prefs, save }) {
   function desk() {
     const setup = ['lobby', 'finished'].includes(s.phase)
     const people = s.phase === 'playing' ? s.game.players : s.roster
-    let html = panel(
+    const members = panel(
       '本桌成员 · ' + people.length + ' / 12',
       `<p>房主　${who(s.host)}　·　${s.phase === 'playing' ? '本局庄家　' + label(s.game.players[s.game.dealer]) : '发牌人　' + who(s.dealer ?? (setup ? s.host : null))}</p>` +
         `<p>${people.map((p) => label(p) + (p.playerId === s.me ? ' · 我' : '')).join('、') || '等待玩家入座'}</p>` +
@@ -272,6 +276,7 @@ export function createOnline({ update, say, prefs, save }) {
           ? ''
           : `<p>${waiting() ? '下局' : '本局'}明注上限 ${num(s.stakeLimit)} 分　·　闷注上限 ${num(s.stakeLimit / 2)} 分</p>`),
     )
+    let html = ''
     if (host() && (setup || waiting())) {
       html += panel(
         setup ? '房主开场' : '房主管理',
@@ -287,7 +292,7 @@ export function createOnline({ update, say, prefs, save }) {
           ) +
           '<p class="limit-hint">填 20 的倍数，最高 10 亿分。<output id="blind-limit" for="stake-limit"></output></p>' +
           (setup
-            ? button('begin', '开启本场', 'confirm')
+            ? ''
             : setting(
                 button('reset', '重置资金', 'net-btn'),
                 button('finish', '结束本场', 'net-btn danger'),
@@ -304,7 +309,7 @@ export function createOnline({ update, say, prefs, save }) {
           (s.roster.length >= 2 ? button('deal', '发牌', 'confirm') : '<p>等待其他玩家或由房主添加人机</p>'),
       )
     }
-    html += panel(
+    const personal = panel(
       '我的设置',
       setting(
         `<span>${who(s.me)}</span>`,
@@ -314,14 +319,19 @@ export function createOnline({ update, say, prefs, save }) {
         setting('<span>离开后保留本场余额和债务</span>', button('leave', '离桌', 'net-btn danger')),
     )
     return (
-      html +
+      '<div class="desk-layout"><div>' +
+      (html || members) +
+      '</div><div>' +
+      (html ? members : '') +
+      personal +
       panel(
         '牌桌消息',
         [...s.notices]
           .reverse()
           .map((n) => `<p>${n.text}</p>`)
           .join('') || '<p>暂无消息</p>',
-      )
+      ) +
+      '</div></div>'
     )
   }
   function funds() {
@@ -368,7 +378,7 @@ export function createOnline({ update, say, prefs, save }) {
         )
     }
     return (
-      html +
+      (html ? '<div class="funds-layout">' + html + '</div>' : '') +
       panel(
         '全桌资金',
         stats(s.people) +
@@ -386,7 +396,6 @@ export function createOnline({ update, say, prefs, save }) {
     }
     draw()
     if (!modal.open) modal.showModal()
-    modal.scrollTop = 0
   }
   function close() {
     tab = null
@@ -405,6 +414,8 @@ export function createOnline({ update, say, prefs, save }) {
       report: '战绩与借贷',
     }
     const joining = tab === 'join'
+    const picking = (joining && hello) || tab === 'profile'
+    const scrollTop = preserve ? modal.querySelector('.dialog-content').scrollTop : 0
     const old = preserve ? [...modal.querySelectorAll('input, select')].map((el) => [el.id, el.value]) : []
     const expanded = preserve
       ? [...modal.querySelectorAll('details[open]')].map((el) => el.querySelector('summary').textContent)
@@ -413,12 +424,17 @@ export function createOnline({ update, say, prefs, save }) {
     const focus = document.activeElement?.id
     const warning = preserve ? $('#net-warn')?.textContent : ''
     let body
-    if (joining)
-      body =
-        (hello
-          ? profile(hello.name, hello.animal ?? prefs.hero, hello.taken, true)
-          : '<p id="connecting">正在连接牌桌…</p>' +
-            (stopped ? button('retry', '重新连接', 'net-btn') : '')) + button('solo', '单机游玩', 'solo-link')
+    if (joining) {
+      const selected = preserve ? modal.querySelector('[aria-pressed="true"]') : null
+      body = hello
+        ? profile(
+            hello.name,
+            selected ? Number(selected.dataset.id) : (hello.animal ?? prefs.hero),
+            hello.taken,
+            true,
+          )
+        : '<p id="connecting">正在连接牌桌…</p>' + (stopped ? button('retry', '重新连接', 'net-btn') : '')
+    }
     if (tab === 'desk') body = desk()
     if (tab === 'funds') body = funds()
     if (tab === 'report')
@@ -430,13 +446,32 @@ export function createOnline({ update, say, prefs, save }) {
         s.people.filter((p) => p.online && p.playerId !== s.me).map((p) => p.id),
         false,
       )
-    modal.classList.toggle('wide', ['funds', 'report'].includes(tab))
+    const begin = tab === 'desk' && host() && ['lobby', 'finished'].includes(s.phase)
+    const actions =
+      (begin ? button('begin', '开启本场', 'confirm') : '') +
+      (joining ? button('solo', '单机游玩', 'solo-link') : '') +
+      (picking ? button(joining ? 'join' : 'save-profile', joining ? '进入牌桌' : '保存身份', 'confirm') : '')
+    modal.classList.toggle('wide', ['desk', 'funds', 'report'].includes(tab))
+    modal.classList.toggle('has-preview', !!picking)
+    modal.dataset.page = tab
     modal.setAttribute('aria-label', titles[tab])
-    modal.innerHTML = `<div class="dialog-box"><div class="dialog-title">${titles[tab]}${joining ? '' : '<small id="net-clock"></small>' + button('close', icon('close'))}</div>
-      <div role="status" id="net-warn"></div>${body}</div>`
+    refreshDialog(
+      modal,
+      `<div class="dialog-box"><div class="dialog-title">${titles[tab]}${joining ? '' : '<small id="net-clock"></small>' + button('close', icon('close'))}</div>
+      <div role="status" id="net-warn"></div><div class="dialog-content">${body}</div>
+      ${actions ? '<div class="dialog-actions">' + actions + '</div>' : ''}</div>`,
+      preserve,
+    )
+    modal.querySelector('[data-net="close"]')?.setAttribute('aria-label', '关闭')
+    if (picking)
+      previewAnimal(modal, preview, Number(modal.querySelector('[aria-pressed="true"]').dataset.id))
     for (const [id, value] of old) {
       const el = document.getElementById(id)
-      if (el && (el.tagName !== 'SELECT' || Array.from(el.options).some((o) => o.value === value)))
+      if (
+        el &&
+        el !== document.activeElement &&
+        (el.tagName !== 'SELECT' || Array.from(el.options).some((o) => o.value === value))
+      )
         el.value = value
     }
     if ($('#stake-limit')) previewLimit()
@@ -447,9 +482,11 @@ export function createOnline({ update, say, prefs, save }) {
       modal.querySelectorAll('.net-scroll').forEach((el, i) => {
         el.scrollLeft = scrolls[i] ?? 0
       })
-    if (preserve && focus) document.getElementById(focus)?.focus({ preventScroll: true })
     $('#net-warn').textContent = warning || ''
     clock()
+    modal.querySelector('.dialog-content').scrollTop = scrollTop
+    if (preserve && focus) modal.querySelector('#' + CSS.escape(focus))?.focus({ preventScroll: true })
+    if (preserve) fitDialog?.()
   }
   modal.addEventListener('cancel', (e) => {
     if (tab === 'join') e.preventDefault()
@@ -482,6 +519,7 @@ export function createOnline({ update, say, prefs, save }) {
       case 'animal':
         for (const el of modal.querySelectorAll('[data-net="animal"]'))
           el.setAttribute('aria-pressed', el === b)
+        previewAnimal(modal, preview, Number(id))
         return
       case 'join':
       case 'save-profile': {

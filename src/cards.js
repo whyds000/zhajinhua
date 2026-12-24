@@ -4,6 +4,9 @@ import { face, suit, SUITS } from './game.js'
 const width = 54,
   height = 76,
   halfThickness = 0.8
+const dealSpacing = 125,
+  travelTime = 340
+export const dealDuration = 2 * dealSpacing + travelTime
 const outline = new T.Shape()
 const x = width / 2,
   y = height / 2,
@@ -74,56 +77,96 @@ export function makeHand(back, shadow) {
     fan.add(pivot)
     return { pivot, card, face, reverse, j, value: null, flipAt: null }
   })
-  let seat, folded, visible, liftAt, dealing
+  let seat, folded, visible, liftAt, dealing, foldAt, duelAt
+  // A fold or duel can arrive together with the showdown. Keep the gesture
+  // independent of which faces the recipient is allowed to see.
+  function gesture(kind, now) {
+    if (kind === 'fold') foldAt = now
+    if (kind === 'duel') duelAt = now
+  }
   function set(p, hand, out, deal, animateAt) {
     seat = p
+    if (animateAt == null) foldAt = duelAt = null
     fan.visible = shade.visible = !!p && hand !== undefined
     if (!fan.visible) return
-    if (!visible || animateAt == null) liftAt = animateAt
+    if (folded && !out && animateAt != null) foldAt = Math.max(foldAt ?? -Infinity, animateAt - 245)
+    const revealAt = foldAt == null ? animateAt : Math.max(animateAt, foldAt + 220)
+    if (!visible || animateAt == null) liftAt = revealAt
     visible = !!hand
-    folded = out && !visible
+    folded = !!out
     dealing = deal
     const scale = p.self ? 1.62 : 1
     fan.scale.setScalar(scale)
     shade.scale.setScalar(scale)
-    shade.position.set(p.cardX, 0.5, p.cardZ + 4)
     for (const slot of slots) {
       const value = hand?.[slot.j + 1] ?? null
-      if (value !== slot.value || animateAt == null) slot.flipAt = value == null ? null : animateAt
+      if (value !== slot.value || animateAt == null) slot.flipAt = value == null ? null : revealAt
       slot.value = value
       slot.face.material = value == null ? paper : front(value)
     }
   }
-  function pose(now) {
+  const edge = new T.Vector3()
+  function pose(now, paw, hold = 0) {
     if (!fan.visible) return false
     const { cardX, cardZ, tilt, self } = seat
-    const angle = visible ? (self ? 0.74 : 0.44) : 0
-    const pitch = angle * (liftAt == null ? 1 : T.MathUtils.smootherstep(now - liftAt, 0, 360))
+    const step = (start, duration) => (start == null ? 1 : T.MathUtils.smootherstep(now - start, 0, duration))
+    const duelProgress = step(duelAt, 460)
+    const duel = duelProgress === 1 ? 0 : Math.sin(Math.PI * duelProgress)
+    const gather = step(foldAt, 245)
+    const release = foldAt == null ? 1 : step(foldAt + 245, 260)
+    const fold = folded ? gather : gather * (1 - release)
+    const open = visible ? step(liftAt, 360) : 0
+    const pitch = (self ? 0.74 : 0.44) * open * (1 - fold) + 0.16 * duel
+    const reach = 1 - 0.095 * fold - 0.13 * duel
     // The near edge is the hinge. Fan layers stay clear of the felt throughout the flip.
     const lift = Math.sin(pitch) * (y + 8) * fan.scale.x
-    fan.position.set(cardX, 2 + lift, cardZ + (1 - Math.cos(pitch)) * y * fan.scale.x)
+    fan.position.set(
+      cardX * reach,
+      2 + lift + 18 * duel,
+      cardZ * reach + (1 - Math.cos(pitch)) * y * fan.scale.x,
+    )
     fan.rotation.set(pitch - Math.PI / 2, tilt, 0, 'YXZ')
     shade.visible = !dealing || now - dealing > 280
-    let moving = false
+    let moving = duelProgress < 1 || (folded ? gather : release) < 1
     for (const { pivot, card, face, reverse, j, value, flipAt } of slots) {
       const shown = value != null
-      const flip = flipAt == null ? 1 : T.MathUtils.smootherstep(now - flipAt, 0, 360)
-      const progress = dealing ? T.MathUtils.smootherstep(now - dealing - (j + 1) * 125, 0, 340) : 1
+      const flip = step(flipAt, 360)
+      const progress = dealing == null ? 1 : step(dealing + (j + 1) * dealSpacing, travelTime)
       if (progress < 1 || flip < 1) moving = true
       const travel = 1 - progress
-      const spread = folded ? 10 : visible ? 39 : 33
+      // Known cards remain readable after folding. Never turn up an unknown face.
+      const spread = T.MathUtils.lerp(33 + 6 * open, visible && folded ? 31 : 10, fold)
       pivot.visible = progress > 0
       pivot.position.set(
         j * spread * progress - (travel * cardX) / fan.scale.x,
         (travel * cardZ) / fan.scale.x - j * j * 3,
         (j + 1) * 2.2 + 25 * travel + Math.sin(flip * Math.PI) * 31,
       )
-      pivot.rotation.z = -j * (folded ? 0.065 : self ? 0.14 : 0.17) + travel * 1.4
+      pivot.rotation.z = -j * T.MathUtils.lerp(self ? 0.14 : 0.17, 0.065, fold) + travel * 1.4
       card.rotation.y = Math.PI * (shown ? 1 - flip : 1)
       // Both table cameras are above the felt. Only a turning card needs both sides.
       face.visible = shown
       reverse.visible = !shown || flip < 1
     }
+    // Match the edge of the fan to the moving fingertips. The grip is on the
+    // fan, not the flipping face, so a second private peek cannot invert it.
+    if (hold && paw && !folded && !duel) {
+      const dx = seat.x - cardX,
+        dz = seat.z - cardZ
+      const u = dx * Math.cos(tilt) - dz * Math.sin(tilt)
+      const v = dx * Math.sin(tilt) + dz * Math.cos(tilt)
+      const border = Math.max(Math.abs(u) / 59, Math.abs(v) / 37)
+      if (seat.near) edge.set(-63, -36, 0)
+      else edge.set(u / border, -v / border, 0)
+      edge.multiplyScalar(fan.scale.x).applyQuaternion(fan.quaternion)
+      edge.subVectors(paw, edge)
+      // Clear the raised rail while drawing the cards towards the player.
+      edge.y = Math.max(edge.y, 23 + lift)
+      fan.position.lerp(edge, hold)
+    }
+    shade.rotation.z = tilt
+    shade.position.set(fan.position.x, 0.5, fan.position.z + 4)
+    shade.scale.set(fan.scale.x * (1 - 0.5 * fold), fan.scale.x * (1 - 0.33 * open), 1)
     return moving
   }
   // Project the actual animated corners, so the look target follows the raised cards.
@@ -152,5 +195,5 @@ export function makeHand(back, shadow) {
       bottom = Math.max(...cards.map((c) => c.bottom))
     return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top, cards }
   }
-  return { fan, shade, set, pose, bounds, moving: false }
+  return { fan, shade, set, pose, bounds, gesture, moving: false }
 }
